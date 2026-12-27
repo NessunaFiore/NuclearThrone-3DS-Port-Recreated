@@ -35,6 +35,7 @@ static void coop_end(void)
 {
     if (g_coop_link) coop_say_bye();
     nt_link_stop();
+    g_coop_connecting = g_coop_scanning = false;
     g_coop_link = false;
     g_coop_menu = COOP_OFF;
     g_coop_pending = false;
@@ -46,6 +47,7 @@ static void coop_cancel(const char *note)
 {
     if (g_coop_pending) coop_say_bye(); /* left from the lobby or the campfire */
     nt_link_stop();
+    g_coop_connecting = g_coop_scanning = false;
     g_coop_link = false;
     g_coop_pending = false;
     coop_reset_picks();
@@ -66,6 +68,7 @@ static const char *coop_player_name(void)
 }
 
 static unsigned coop_role_rows(void) { return g_coop_online ? 3u : 2u; } /* online adds JOIN BY CODE */
+static unsigned coop_config_rows(void) { return g_coop_online ? 3u : 2u; } /* online adds public/private */
 
 static void render_coop_bottom(void)
 {
@@ -74,7 +77,10 @@ static void render_coop_bottom(void)
     const u32 gray = C2D_Color32(160, 170, 180, 255);
     unsigned i;
     draw_spiral(&g_title_spiral, 1, 160.0f, 120.0f, false);
-    if (g_coop_menu == COOP_MODE || g_coop_menu == COOP_ROLE) {
+    if (g_coop_connecting) {
+        (void)draw_centered_text(160.0f, 110.0f, english ? "CONNECTING..." : "CONECTANDO...", 300.0f, white);
+        (void)draw_centered_text(160.0f, 150.0f, english ? "B: CANCEL" : "B: CANCELAR", 300.0f, gray);
+    } else if (g_coop_menu == COOP_MODE || g_coop_menu == COOP_ROLE) {
         const char *modes[2] = {"LOCAL", "ONLINE"};
         const char *roles[3] = {english ? "CREATE" : "CREAR", english ? "JOIN" : "UNIRSE", english ? "CODE" : "CODIGO"};
         const char *const *names = g_coop_menu == COOP_MODE ? modes : roles;
@@ -92,28 +98,48 @@ static void render_coop_bottom(void)
     } else if (g_coop_menu == COOP_CONFIG) {
         const char *rows[2] = {english ? "SHARED ULTRAS" : "ULTRAS COMPARTIDAS",
                                english ? "INDIVIDUAL ULTRAS" : "ULTRAS INDIVIDUALES"};
+        const char *visibility = g_coop_private ? (english ? "< PRIVATE ROOM >" : "< SALA PRIVADA >")
+                                                : (english ? "< PUBLIC ROOM >" : "< SALA PUBLICA >");
+        const char *about = g_coop_row == 0u ? (english ? "THE HOST PICKS THE ULTRA FOR BOTH" : "EL ANFITRION ELIGE LA ULTRA DE LOS DOS")
+            : g_coop_row == 1u ? (english ? "EACH PLAYER PICKS THEIR OWN ULTRA" : "CADA JUGADOR ELIGE SU ULTRA")
+            : g_coop_private ? (english ? "NOT LISTED: JOINED BY ITS CODE" : "NO SALE EN LA LISTA: SE ENTRA CON CODIGO")
+                             : (english ? "LISTED FOR ANYONE TO JOIN" : "SALE EN LA LISTA PARA CUALQUIERA");
         (void)draw_centered_text(160.0f, 26.0f, english ? "ROOM SETTINGS" : "AJUSTES DE LA SALA", 300.0f, gray);
-        draw_menu_splat(160.0f, 80.0f + (float)g_coop_row * 44.0f);
-        for (i = 0u; i < 2u; ++i)
-            (void)draw_centered_text(160.0f, 72.0f + (float)i * 44.0f, rows[i], 300.0f, i == g_coop_row ? white : gray);
-        (void)draw_centered_text(160.0f, 176.0f,
-            g_coop_row == 0u ? (english ? "THE HOST PICKS THE ULTRA FOR BOTH" : "EL ANFITRION ELIGE LA ULTRA DE LOS DOS")
-                             : (english ? "EACH PLAYER PICKS THEIR OWN ULTRA" : "CADA JUGADOR ELIGE SU ULTRA"),
-            300.0f, gray);
+        draw_menu_splat(160.0f, 72.0f + (float)g_coop_row * 40.0f);
+        for (i = 0u; i < coop_config_rows(); ++i)
+            (void)draw_centered_text(160.0f, 64.0f + (float)i * 40.0f, i < 2u ? rows[i] : visibility, 300.0f,
+                i == g_coop_row ? white : gray);
+        (void)draw_centered_text(160.0f, 180.0f, about, 300.0f, gray);
         if (g_coop_note)
             (void)draw_centered_text(160.0f, 196.0f, g_coop_note, 300.0f, C2D_Color32(255, 150, 120, 255));
-        (void)draw_centered_text(160.0f, 216.0f, english ? "A: CREATE   B: BACK" : "A: CREAR   B: ATRAS", 300.0f, gray);
+        (void)draw_centered_text(160.0f, 216.0f, g_coop_row == 2u ? (english ? "A: CHANGE   B: BACK" : "A: CAMBIAR   B: ATRAS")
+                                                           : (english ? "A: CREATE   B: BACK" : "A: CREAR   B: ATRAS"), 300.0f, gray);
     } else if (g_coop_menu == COOP_ROOMS) {
-        (void)draw_centered_text(160.0f, 20.0f, english ? "ROOMS" : "SALAS", 300.0f, gray);
-        if (g_coop_scan_due) {
+        char head[48];
+        if (g_coop_online && nt_link_list_ms())
+            (void)snprintf(head, sizeof(head), "%s - %s %u MS", english ? "ROOMS" : "SALAS",
+                english ? "YOUR PING" : "TU PING", nt_link_list_ms());
+        else (void)snprintf(head, sizeof(head), "%s", english ? "ROOMS" : "SALAS");
+        (void)draw_centered_text(160.0f, 14.0f, head, 300.0f, gray);
+        if ((g_coop_scan_due || g_coop_scanning) && g_coop_room_count == 0u) {
             (void)draw_centered_text(160.0f, 100.0f, english ? "SEARCHING..." : "BUSCANDO...", 300.0f, white);
         } else if (g_coop_room_count == 0u) {
             (void)draw_centered_text(160.0f, 100.0f, english ? "NO ROOMS FOUND" : "NO HAY SALAS", 300.0f, white);
         } else {
-            draw_menu_splat(160.0f, 58.0f + (float)g_coop_row * 30.0f);
-            for (i = 0u; i < g_coop_room_count; ++i)
-                (void)draw_centered_text(160.0f, 50.0f + (float)i * 30.0f, g_coop_rooms[i].name, 280.0f,
-                    i == g_coop_row ? white : gray);
+            draw_menu_splat(160.0f, 48.0f + (float)g_coop_row * 30.0f);
+            for (i = 0u; i < g_coop_room_count; ++i) {
+                const float y = 36.0f + (float)i * 30.0f;
+                (void)draw_centered_text(160.0f, y, g_coop_rooms[i].name, 280.0f, i == g_coop_row ? white : gray);
+                if (g_coop_online && nt_link_room_ms(i) && nt_link_list_ms()) {
+                    /* the delay between the two players: each one's way to the server */
+                    const unsigned ms = nt_link_room_ms(i) + nt_link_list_ms();
+                    char delay[16];
+                    (void)snprintf(delay, sizeof(delay), "~%u MS", ms);
+                    (void)draw_centered_text(160.0f, y + 12.0f, delay, 280.0f,
+                        ms <= 150u ? C2D_Color32(120, 230, 130, 255) : ms <= 250u ? C2D_Color32(255, 220, 110, 255)
+                                                                              : C2D_Color32(255, 120, 100, 255));
+                }
+            }
         }
         if (g_coop_note)
             (void)draw_centered_text(160.0f, 196.0f, g_coop_note, 300.0f, C2D_Color32(255, 150, 120, 255));
@@ -130,7 +156,7 @@ static void render_coop_bottom(void)
         (void)draw_centered_text(160.0f, 150.0f, english ? "B: CANCEL" : "B: CANCELAR", 300.0f, gray);
         if (g_coop_online) {
             char text[48];
-            if (host && nt_link_code()[0]) {
+            if (host && g_coop_private && nt_link_code()[0]) {
                 (void)snprintf(text, sizeof(text), "%s %s", english ? "CODE" : "CODIGO", nt_link_code());
                 (void)draw_centered_text(160.0f, 60.0f, text, 300.0f, white);
             }
@@ -234,6 +260,40 @@ static void coop_send_color(void)
     (void)nt_link_send(msg, sizeof(msg));
 }
 
+/* The room shares the host's aspect ratio: 'N' 'V' aspect. */
+static void coop_send_view(void)
+{
+    const uint8_t msg[3] = {'N', 'V', g_settings.percent[NT_SETTING_ASPECT]};
+    if (g_coop_role == NT_COOP_ROLE_HOST) (void)nt_link_send(msg, sizeof(msg));
+}
+
+/* Lockstep needs both consoles to run the same game, so the first messages carry the build's fingerprint:
+   the guest's intro is 'N' 'J' id[4], the host's settings are 'N' 'C' ultra id[4]. Older builds send them without it. */
+static void coop_put_build(uint8_t *out)
+{
+    unsigned i;
+    for (i = 0u; i < 4u; ++i) out[i] = (uint8_t)((uint32_t)NT_BUILD_ID >> (8u * i));
+}
+
+static bool coop_same_build(const uint8_t *in)
+{
+    uint8_t mine[4];
+    coop_put_build(mine);
+    return memcmp(in, mine, sizeof(mine)) == 0;
+}
+
+static void coop_send_config(void)
+{
+    uint8_t cfg[7] = {'N', 'C', g_coop_ultra};
+    coop_put_build(cfg + 3);
+    (void)nt_link_send(cfg, sizeof(cfg));
+}
+
+static void coop_wrong_build(void)
+{
+    coop_cancel(g_language != NT_LANGUAGE_ES ? "INCOMPATIBLE GAME VERSIONS" : "VERSIONES INCOMPATIBLES");
+}
+
 /* What this player is looking at in the campfire, and whether it is locked; the other console draws it mirrored. */
 static void coop_send_selection(void)
 {
@@ -244,6 +304,7 @@ static void coop_send_selection(void)
                             g_coop_locked ? 1u : 0u};
     (void)nt_link_send(msg, sizeof(msg));
     coop_send_color();
+    coop_send_view();
 }
 
 /* Reads whatever the other console sent. Runs every frame from the lobby and the campfire. */
@@ -268,21 +329,30 @@ static void coop_pump(void)
             return;
         } else if (n == 3u && buf[0] == 'N' && buf[1] == 'K') {
             g_coop_partner_color = buf[2];
+        } else if (n == 3u && buf[0] == 'N' && buf[1] == 'V') {
+            if (g_coop_role == NT_COOP_ROLE_GUEST) g_coop_host_aspect = buf[2] ? 1u : 0u;
         } else if (n == 5u && buf[0] == 'N' && buf[1] == 'S') {
             g_coop_lobby_heard_ms = osGetTime();
             if (buf[2] >= 1u && buf[2] <= 12u) {
+                /* The other player's choice is heard too: their mutant when they move, a click when they lock. */
+                if (g_char_select_mode && g_coop_partner_race) {
+                    if (buf[2] != g_coop_partner_race) ui_sound(nt_game_mutant_sound(buf[2], NT_MUTANT_SLCT));
+                    else if (buf[4] != 0u && !g_coop_partner_locked) ui_sound(NT_SND_sndClick);
+                }
                 g_coop_partner_race = buf[2];
                 g_coop_partner_skin = buf[3] & 1u;
                 g_coop_partner_locked = buf[4] != 0u;
                 if (g_coop_role == NT_COOP_ROLE_HOST) coop_host_try_start();
             }
         } else if (g_coop_role == NT_COOP_ROLE_HOST) {
-            if (n == 4u && buf[0] == 'N' && buf[1] == 'J' && buf[2] == 0u) {
-                const uint8_t cfg[3] = {'N', 'C', g_coop_ultra};
-                (void)nt_link_send(cfg, sizeof(cfg)); /* the guest's intro: send the room settings again */
+            if (n >= 4u && buf[0] == 'N' && buf[1] == 'J') { /* the guest's intro */
+                coop_send_config(); /* even to another build, so that it can say why */
+                if (n != 6u || !coop_same_build(buf + 2)) { coop_wrong_build(); return; }
+                if (g_coop_menu == COOP_LOBBY) coop_open_campfire();
             }
         } else {
-            if (n == 3u && buf[0] == 'N' && buf[1] == 'C') {
+            if ((n == 3u || n == 7u) && buf[0] == 'N' && buf[1] == 'C') {
+                if (n != 7u || !coop_same_build(buf + 3)) { coop_wrong_build(); return; }
                 g_coop_ultra = buf[2] != 0u ? 1u : 0u;
                 if (g_coop_menu == COOP_LOBBY) coop_open_campfire();
             } else if (n == 3u && buf[0] == 'N' && buf[1] == 'X') {
@@ -301,15 +371,11 @@ static void coop_lobby_step(u32 down)
     if (down & KEY_B) { ui_sound(NT_SND_sndClick); coop_cancel(NULL); return; }
     coop_pump();
     if (!g_coop_pending || g_coop_menu != COOP_LOBBY) return;
-    if (g_coop_role == NT_COOP_ROLE_HOST) {
-        if (nt_link_poll() == NT_UDS_CONNECTED) {
-            const uint8_t cfg[3] = {'N', 'C', g_coop_ultra};
-            (void)nt_link_send(cfg, sizeof(cfg));
-            coop_open_campfire();
-        }
-    } else if (g_coop_lobby_ticks % 20u == 1u) {
-        const uint8_t intro[4] = {'N', 'J', 0u, 0u};
-        (void)nt_link_send(intro, sizeof(intro)); /* asks for the room settings until they arrive */
+    /* The host waits for the guest's intro (coop_pump); the guest asks until the room settings arrive. */
+    if (g_coop_role != NT_COOP_ROLE_HOST && g_coop_lobby_ticks % 20u == 1u) {
+        uint8_t intro[6] = {'N', 'J'};
+        coop_put_build(intro + 2);
+        (void)nt_link_send(intro, sizeof(intro));
     }
 }
 
@@ -322,6 +388,7 @@ static void coop_enter_room(uint8_t role)
     g_coop_lobby_ticks = 0u;
     coop_reset_picks();
     g_coop_partner_color = 0u;
+    g_coop_host_aspect = 0xFFu;
     g_coop_lobby_heard_ms = 0u;
     g_rank_run = false;
     g_hard_pick = false;
@@ -333,37 +400,75 @@ static void coop_menu_input(u32 down, const touchPosition *touch)
 {
     int chosen = -1;
     if (g_coop_menu == COOP_LOBBY || g_coop_menu == COOP_PICKED) { coop_lobby_step(down); return; }
-    if (g_coop_menu == COOP_ROOMS && g_coop_scan_due) {
-        g_coop_room_count = nt_link_scan(g_coop_rooms, NT_UDS_MAX_ROOMS); /* blocks for about a second */
-        if (g_coop_online) g_coop_note = nt_link_problem(g_language != NT_LANGUAGE_ES);
-        if (g_coop_row >= g_coop_room_count) g_coop_row = 0u;
-        g_coop_scan_due = false;
-        g_coop_lobby_ticks = 0u;
+    if (g_coop_online) { /* what the link's thread has finished */
+        NtLinkJob job = NT_LINK_JOB_NONE;
+        const int done = nt_link_job(&job);
+        if (done && job == NT_LINK_JOB_LIST) {
+            g_coop_scanning = false;
+            g_coop_room_count = nt_link_rooms(g_coop_rooms, NT_UDS_MAX_ROOMS);
+            g_coop_note = nt_link_problem(g_language != NT_LANGUAGE_ES);
+            if (g_coop_row >= g_coop_room_count) g_coop_row = 0u;
+            g_coop_lobby_ticks = 0u;
+        } else if (done && g_coop_connecting) {
+            g_coop_connecting = false;
+            if (done > 0) coop_enter_room(job == NT_LINK_JOB_HOST ? NT_COOP_ROLE_HOST : NT_COOP_ROLE_GUEST);
+            else {
+                g_coop_note = coop_link_note(job == NT_LINK_JOB_HOST ?
+                    (g_language != NT_LANGUAGE_ES ? "COULD NOT CREATE THE ROOM" : "NO SE PUDO CREAR LA SALA") :
+                    (g_language != NT_LANGUAGE_ES ? "COULD NOT JOIN" : "NO SE PUDO ENTRAR"));
+                if (g_coop_menu == COOP_ROOMS) g_coop_scan_due = true;
+            }
+            return;
+        }
+    }
+    if (g_coop_connecting) { /* only B while it connects */
+        if (down & KEY_B) {
+            ui_sound(NT_SND_sndClick);
+            nt_link_stop();
+            g_coop_connecting = g_coop_scanning = false;
+            if (g_coop_menu == COOP_ROOMS) { g_coop_menu = COOP_ROLE; g_coop_row = 0u; }
+        }
         return;
     }
-    if (g_coop_menu == COOP_ROOMS && ++g_coop_lobby_ticks > 300u) g_coop_scan_due = true; /* refresh by itself */
+    if (g_coop_menu == COOP_ROOMS && g_coop_scan_due) {
+        g_coop_scan_due = false;
+        g_coop_lobby_ticks = 0u;
+        if (g_coop_online) {
+            if (!g_coop_scanning) g_coop_scanning = nt_link_scan_start();
+        } else {
+            g_coop_room_count = nt_link_scan(g_coop_rooms, NT_UDS_MAX_ROOMS); /* blocks for about a second */
+            if (g_coop_row >= g_coop_room_count) g_coop_row = 0u;
+            return;
+        }
+    }
+    if (g_coop_menu == COOP_ROOMS && !g_coop_scanning && ++g_coop_lobby_ticks > 300u)
+        g_coop_scan_due = true; /* refresh by itself */
     if (down & KEY_B) {
         ui_sound(NT_SND_sndClick);
         g_coop_note = NULL;
         if (g_coop_menu == COOP_ROLE) { g_coop_menu = COOP_MODE; g_coop_row = 0u; }
-        else if (g_coop_menu == COOP_CONFIG || g_coop_menu == COOP_ROOMS) { nt_link_stop(); g_coop_menu = COOP_ROLE; g_coop_row = 0u; }
+        else if (g_coop_menu == COOP_CONFIG || g_coop_menu == COOP_ROOMS) {
+            nt_link_stop(); g_coop_scanning = false; g_coop_menu = COOP_ROLE; g_coop_row = 0u;
+        }
         else g_coop_menu = COOP_OFF;
         return;
     }
     if (g_coop_menu == COOP_ROOMS && (down & KEY_X)) { g_coop_scan_due = true; return; }
     {
         const unsigned rows = g_coop_menu == COOP_ROOMS ? (unsigned)g_coop_room_count
-            : g_coop_menu == COOP_ROLE ? coop_role_rows() : 2u;
+            : g_coop_menu == COOP_ROLE ? coop_role_rows() : coop_config_rows();
+        const unsigned before = g_coop_row;
         if ((down & (KEY_DUP | KEY_CPAD_UP)) && g_coop_row > 0u) --g_coop_row;
         if ((down & (KEY_DDOWN | KEY_CPAD_DOWN)) && g_coop_row + 1u < rows) ++g_coop_row;
+        if (g_coop_row != before) ui_sound(NT_SND_sndHover);
         if (down & KEY_TOUCH) {
             const float ty = (float)touch->py;
             if (g_coop_menu == COOP_ROOMS) {
-                const int row = (int)((ty - 35.0f) / 30.0f);
-                if (ty >= 35.0f && row >= 0 && (unsigned)row < rows) chosen = row;
+                const int row = (int)((ty - 30.0f) / 30.0f);
+                if (ty >= 30.0f && row >= 0 && (unsigned)row < rows) chosen = row;
             } else if (g_coop_menu == COOP_CONFIG) {
-                const int row = (int)((ty - 58.0f) / 44.0f);
-                if (ty >= 58.0f && row >= 0 && row < 2) chosen = row;
+                const int row = (int)((ty - 48.0f) / 40.0f);
+                if (ty >= 48.0f && row >= 0 && (unsigned)row < rows) chosen = row;
             } else {
                 const float top = MODE_ROW_Y - MODE_ROW_H * 0.5f;
                 if (ty >= top && ty < top + MODE_ROW_H * (float)rows) chosen = (int)((ty - top) / MODE_ROW_H);
@@ -396,7 +501,7 @@ static void coop_menu_input(u32 down, const touchPosition *touch)
             char code[16];
             g_coop_row = 2u;
             if (coop_ask_code(code, sizeof(code))) {
-                if (nt_link_join_code(code)) coop_enter_room(NT_COOP_ROLE_GUEST);
+                if (nt_link_join_code(code)) g_coop_connecting = true;
                 else g_coop_note = coop_link_note(g_language != NT_LANGUAGE_ES ? "COULD NOT JOIN" : "NO SE PUDO ENTRAR");
             }
         } else {
@@ -406,17 +511,27 @@ static void coop_menu_input(u32 down, const touchPosition *touch)
         }
         return;
     }
+    if (g_coop_menu == COOP_CONFIG && chosen == 2) { /* public or private */
+        ui_sound(NT_SND_sndClick);
+        g_coop_private = !g_coop_private;
+        return;
+    }
     if (g_coop_menu == COOP_CONFIG) {
         ui_sound(NT_SND_sndClick);
         g_coop_ultra = chosen == 0 ? 1u : 0u;
-        if (nt_link_host(coop_player_name())) coop_enter_room(NT_COOP_ROLE_HOST);
-        else g_coop_note = coop_link_note(g_language != NT_LANGUAGE_ES ? "COULD NOT CREATE THE ROOM" : "NO SE PUDO CREAR LA SALA");
+        nt_link_private(g_coop_private);
+        if (nt_link_host(coop_player_name())) {
+            if (g_coop_online) g_coop_connecting = true;
+            else coop_enter_room(NT_COOP_ROLE_HOST);
+        } else g_coop_note = coop_link_note(g_language != NT_LANGUAGE_ES ? "COULD NOT CREATE THE ROOM" : "NO SE PUDO CREAR LA SALA");
         return;
     }
     /* COOP_ROOMS */
     ui_sound(NT_SND_sndClick);
-    if (nt_link_join_room((size_t)chosen)) coop_enter_room(NT_COOP_ROLE_GUEST);
-    else { g_coop_note = coop_link_note(g_language != NT_LANGUAGE_ES ? "COULD NOT JOIN" : "NO SE PUDO ENTRAR"); g_coop_scan_due = true; }
+    if (nt_link_join_room((size_t)chosen)) {
+        if (g_coop_online) { g_coop_connecting = true; g_coop_scanning = false; }
+        else coop_enter_room(NT_COOP_ROLE_GUEST);
+    } else { g_coop_note = coop_link_note(g_language != NT_LANGUAGE_ES ? "COULD NOT JOIN" : "NO SE PUDO ENTRAR"); g_coop_scan_due = true; }
 }
 
 static void apply_settings(void)

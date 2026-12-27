@@ -260,8 +260,12 @@ static void update_boss_technomancer(NtGame *game, NtGameBoss *b, const NtEntity
     }
     if (b->alarm5 > 0u && --b->alarm5 == 0u) {
         techno_show(b, TECHNO_IDLE);
-        if (pl && !b->intro_done && !enemy_line_blocked(game, b->x, b->y, pl->x, pl->y))
-            b->intro_done = 1u;
+        if (pl && !b->intro_done && !enemy_line_blocked(game, b->x, b->y, pl->x, pl->y)) {
+            size_t k; /* one presentation for the whole group */
+            for (k = 0u; k < NT_GAME_BOSS_CAPACITY; ++k)
+                if (game->boss_used[k] && game->boss_storage[k].boss_id == NT_BOSS_TECHNOMANCER)
+                    game->boss_storage[k].intro_done = 1u;
+        }
     }
     if (b->alarm2 > 0u && --b->alarm2 == 0u && pl) { /* Alarm_2 */
         static const float turn[3] = {0.0f, 80.0f, -80.0f};

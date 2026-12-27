@@ -11,6 +11,7 @@
 typedef enum NtTitleItem {
     NT_TITLE_PLAY, NT_TITLE_DEBUG_RUN, NT_TITLE_DEBUG_MAP, NT_TITLE_GALLERY,
     NT_TITLE_SETTINGS, NT_TITLE_QUIT, NT_TITLE_STATS, NT_TITLE_COOP,
+    NT_TITLE_UPDATE, /* only while a newer version is offered */
     NT_TITLE_ITEM_COUNT
 } NtTitleItem;
 

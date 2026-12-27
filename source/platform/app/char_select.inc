@@ -30,17 +30,17 @@ static void render_char_select_top(void)
     draw_campfire_view(false);
     draw_corner_portrait(race, slide, 0.92f);
     /* scrCampfireMenuDraw: sprCharSplat at its own size, in the bottom left corner */
-    draw_brush(SELECT_SPLAT, 0.0f, 240.0f - 64.0f, 1.0f, 1.0f, 0.94f);
-    draw_big_text(12.0f + nt_bigfont_width(ch->name, NT_BIGFONT_SCALE) * 0.5f, 188.0f,
+    draw_brush(SELECT_SPLAT, view_pad(), 240.0f - 64.0f, 1.0f, 1.0f, 0.94f);
+    draw_big_text(12.0f + view_pad() + nt_bigfont_width(ch->name, NT_BIGFONT_SCALE) * 0.5f, 188.0f,
         ch->name, g_coop_pending ? seat_color(coop_seat_lobby()) : BIG_WHITE);
     if (race >= 1u && race <= 12u) {
-        const float fit = g_coop_pending ? 188.0f : 384.0f; /* co-op: the other player's text takes the right half */
-        draw_fit_line(12.0f, 210.0f, tr((NtStr)(NT_STR_PASSIVE_1 + race - 1u)), BIG_WHITE, fit);
-        draw_fit_line(12.0f, 224.0f, tr((NtStr)(NT_STR_ACTIVE_1 + race - 1u)), BIG_WHITE, fit);
+        const float fit = (g_coop_pending ? 188.0f : 384.0f) - view_pad() * (g_coop_pending ? 1.0f : 2.0f); /* co-op: the other player's text takes the right half */
+        draw_fit_line(12.0f + view_pad(), 210.0f, tr((NtStr)(NT_STR_PASSIVE_1 + race - 1u)), BIG_WHITE, fit);
+        draw_fit_line(12.0f + view_pad(), 224.0f, tr((NtStr)(NT_STR_ACTIVE_1 + race - 1u)), BIG_WHITE, fit);
     }
     if (g_coop_pending) {
         const char *ready = g_language != NT_LANGUAGE_ES ? "READY" : "LISTO";
-        if (g_coop_locked) draw_fit_line(12.0f, 172.0f, ready, BIG_WHITE, 120.0f);
+        if (g_coop_locked) draw_fit_line(12.0f + view_pad(), 172.0f, ready, BIG_WHITE, 120.0f);
         if (g_coop_partner_race >= 1u && g_coop_partner_race <= 12u) {
             const unsigned pr = g_coop_partner_race;
             const NtPlayableCharacter *pc = NULL;
@@ -62,13 +62,15 @@ static void render_char_select_top(void)
                 draw_corner_portrait(pr, age < 33u ? -180.0f : age < 66u ? -90.0f : age < 99u ? 2.0f : 0.0f, 0.92f);
                 g_portrait_mirror = false;
                 g_portrait_skin_override = -1;
-                draw_brush(SELECT_SPLAT, 400.0f, 240.0f - 64.0f, -1.0f, 1.0f, 0.94f);
-                draw_big_text(400.0f - 12.0f - nt_bigfont_width(pc->name, NT_BIGFONT_SCALE) * 0.5f, 188.0f, pc->name, seat_color(1u - coop_seat_lobby()));
-                draw_fit_line(400.0f - 12.0f - (pw > 188.0f ? 188.0f : pw), 210.0f, passive, BIG_WHITE, 188.0f);
-                draw_fit_line(400.0f - 12.0f - (aw > 188.0f ? 188.0f : aw), 224.0f, active, BIG_WHITE, 188.0f);
+                draw_brush(SELECT_SPLAT, 400.0f - view_pad(), 240.0f - 64.0f, -1.0f, 1.0f, 0.94f);
+                draw_big_text(400.0f - view_pad() - 12.0f - nt_bigfont_width(pc->name, NT_BIGFONT_SCALE) * 0.5f, 188.0f, pc->name, seat_color(1u - coop_seat_lobby()));
+                draw_fit_line(400.0f - view_pad() - 12.0f - (pw > 188.0f - view_pad() ? 188.0f - view_pad() : pw), 210.0f,
+                    passive, BIG_WHITE, 188.0f - view_pad());
+                draw_fit_line(400.0f - view_pad() - 12.0f - (aw > 188.0f - view_pad() ? 188.0f - view_pad() : aw), 224.0f,
+                    active, BIG_WHITE, 188.0f - view_pad());
                 if (g_coop_partner_locked) {
                     const float rw = nt_font_measure_width(1.0f, ready);
-                    draw_fit_line(400.0f - 12.0f - rw, 172.0f, ready, BIG_WHITE, 120.0f);
+                    draw_fit_line(400.0f - view_pad() - 12.0f - rw, 172.0f, ready, BIG_WHITE, 120.0f);
                 }
             }
         }

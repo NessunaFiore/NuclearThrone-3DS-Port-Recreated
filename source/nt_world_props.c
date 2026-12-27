@@ -63,12 +63,18 @@ static bool prop_overlaps_existing(const NtWorldProps *wp, float x, float y, flo
     return false;
 }
 
+static bool place_prop(NtWorldProps *wp, const char *name, float x, float y, NtRng *rng);
+
 static bool spawn_prop(NtWorldProps *wp, const char *name, float x, float y, NtRng *rng) {
+    if (!wp || prop_overlaps_existing(wp, x, y, 24.0f)) return false;
+    return place_prop(wp, name, x, y, rng);
+}
+
+static bool place_prop(NtWorldProps *wp, const char *name, float x, float y, NtRng *rng) {
     const NtPropDef *def = nt_prop_def_find(name);
     void *slot = NULL;
     NtWorldProp *p;
     if (!wp || !def) return false;
-    if (prop_overlaps_existing(wp, x, y, 24.0f)) return false;
     (void)nt_pool_alloc(&wp->prop_pool, &slot);
     p = (NtWorldProp *)slot;
     if (!p) return false;
@@ -627,7 +633,8 @@ NtPropHitResult nt_world_props_damage_circle(NtWorldProps *wp,
         if (strcmp(p->def->name, "CrownPed") == 0) continue; /* floor art, not solid (CrownPed.yy) */
         if (wp->respect_inframes && p->hurt_timer > 0u) continue;
         /* BigGenerator(Inactive).team = 1 = team_enemy: scr_can_hit() is false for enemy-team shots. */
-        if (wp->hostile_source && strncmp(p->def->name, "BigGenerator", 12) == 0) continue;
+        if (wp->hostile_source && (strncmp(p->def->name, "BigGenerator", 12) == 0 ||
+            strcmp(p->def->name, "ThroneStatue") == 0)) continue;
         if (!prop_hits_circle(p, x, y, radius)) continue;
         res.hit = true;
         res.x = p->x;
@@ -883,4 +890,63 @@ unsigned nt_world_props_explode_dead_in_rect(NtWorldProps *wp,
         ++count;
     }
     return count;
+}
+
+bool nt_world_props_drop(NtWorldProps *wp, const char *name, float x, float y, uint32_t seed) {
+    NtRng rng;
+    nt_rng_seed(&rng, seed);
+    if (place_prop(wp, name, x, y, &rng)) return true;
+    {   /* full pool: the remains of a broken prop give way */
+        uint16_t i;
+        for (i = 0u; wp && i < NT_WORLD_PROP_CAPACITY; ++i) {
+            const NtHandle h = {i, wp->prop_generations[i]};
+            if (!wp->prop_used[i] || !wp->prop_storage[i].dead) continue;
+            (void)nt_pool_release(&wp->prop_pool, h);
+            return place_prop(wp, name, x, y, &rng);
+        }
+    }
+    return false;
+}
+
+static bool is_car(const NtWorldProp *p) {
+    return p->def && !p->dead && (strcmp(p->def->name, "Car") == 0 || strcmp(p->def->name, "FrozenCar") == 0);
+}
+
+void nt_world_props_push_cars(NtWorldProps *wp, float x, float y, float radius, float dx, float dy) {
+    const float length = sqrtf(dx * dx + dy * dy);
+    size_t i;
+    if (!wp || length <= 0.0f) return;
+    for (i = 0; i < NT_WORLD_PROP_CAPACITY; ++i) {
+        NtWorldProp *p = &wp->prop_storage[i];
+        if (!wp->prop_used[i] || !is_car(p) || !prop_hits_circle(p, x, y, radius)) continue;
+        p->vx += dx / length * 4.0f;
+        p->vy += dy / length * 4.0f;
+    }
+}
+
+/* Car/Step_1.gml: friction 0.05 on sprFloor5B (ice), 1.5 elsewhere, speed capped at 4;
+   prop/Collision_Wall.gml: it bounces off walls. */
+void nt_world_props_slide(NtWorldProps *wp, const NtWorldTiles *wt) {
+    size_t i;
+    if (!wp || !wt) return;
+    for (i = 0; i < NT_WORLD_PROP_CAPACITY; ++i) {
+        NtWorldProp *p = &wp->prop_storage[i];
+        float speed, friction, keep;
+        if (!wp->prop_used[i] || !is_car(p)) continue;
+        speed = sqrtf(p->vx * p->vx + p->vy * p->vy);
+        if (speed <= 0.0f) continue;
+        friction = nt_world_tiles_floor_friction(wt, p->x, p->y) < 0.2f ? 0.05f : 1.5f;
+        keep = speed > 4.0f ? 4.0f : speed;
+        keep = keep > friction ? keep - friction : 0.0f;
+        p->vx *= keep / speed;
+        p->vy *= keep / speed;
+        if (p->vx != 0.0f && nt_world_sub_is_wall(wt, (int)((p->x + p->vx + (p->vx > 0.0f ? 8.0f : -8.0f)) / 16.0f),
+                (int)(p->y / 16.0f)))
+            p->vx = -p->vx;
+        if (p->vy != 0.0f && nt_world_sub_is_wall(wt, (int)(p->x / 16.0f),
+                (int)((p->y + p->vy + (p->vy > 0.0f ? 8.0f : -8.0f)) / 16.0f)))
+            p->vy = -p->vy;
+        p->x += p->vx;
+        p->y += p->vy;
+    }
 }

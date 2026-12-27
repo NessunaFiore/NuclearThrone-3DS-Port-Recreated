@@ -41,11 +41,13 @@ NtInputIntent nt_input_resolve(const NtRawInput *raw, float last_aim_degrees)
             if (out.aim_degrees < 0.0f) out.aim_degrees += 360.0f;
         }
         out.aim_valid = true;
+        out.aim_manual = true;
     } else if (cx * cx + cy * cy >= NT_CSTICK_DEADZONE * NT_CSTICK_DEADZONE) {
         /* Circle Pad Pro (Old 3DS) / C-Stick (New 3DS) right-stick aiming. */
         out.aim_degrees = atan2f(-cy, cx) * NT_RAD_TO_DEG;
         if (out.aim_degrees < 0.0f) out.aim_degrees += 360.0f;
         out.aim_valid = true;
+        out.aim_manual = true;
     } else if (x != 0.0f || y != 0.0f) {
         /* World y increases downward; weapon angles are screen-up positive. */
         out.aim_degrees = atan2f(-y, x) * NT_RAD_TO_DEG;

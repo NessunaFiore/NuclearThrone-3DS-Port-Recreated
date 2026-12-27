@@ -1,6 +1,14 @@
 /* Boss spawning, damage and shared boss movement.
    Part of nt_gameplay.c: it is included from there, in this order, and is not compiled on its own. */
 
+/* scrEnemyApplyCreationEffects.gml: Scarier Face takes 20% off bosses too. */
+static int32_t boss_scared_hp(const NtGame *game, int32_t hp)
+{
+    if (!nt_game_has_mutation(game, NT_MUT_SCARIER_FACE)) return hp;
+    hp = (int32_t)floorf((float)hp * 0.8f);
+    return hp < 1 ? 1 : hp;
+}
+
 NtHandle nt_game_spawn_boss(NtGame *game, uint8_t boss_id, float x, float y, uint32_t loops)
 {
     NtHandle invalid = { UINT16_MAX, 0u };
@@ -10,6 +18,17 @@ NtHandle nt_game_spawn_boss(NtGame *game, uint8_t boss_id, float x, float y, uin
     NtGameBoss *b;
     if (!game || !bd) return invalid;
     h = nt_pool_alloc(&game->boss_pool, &item);
+    if (h.index == UINT16_MAX) { /* late loops bring many vans: the wreck of one makes room */
+        uint16_t i;
+        for (i = 0u; i < NT_GAME_BOSS_CAPACITY; ++i) {
+            const NtHandle wreck = { i, game->boss_generations[i] };
+            const NtGameBoss *old = &game->boss_storage[i];
+            if (old->boss_id != NT_BOSS_VAN || !old->dead || (old->active && old->dead_ticks)) continue;
+            (void)nt_pool_release(&game->boss_pool, wreck);
+            h = nt_pool_alloc(&game->boss_pool, &item);
+            break;
+        }
+    }
     if (h.index == UINT16_MAX || !item) return invalid;
     b = (NtGameBoss *)item;
     memset(b, 0, sizeof(*b));
@@ -24,6 +43,7 @@ NtHandle nt_game_spawn_boss(NtGame *game, uint8_t boss_id, float x, float y, uin
         float hp = bd ? (float)bd->base_hp : 100.0f;
         if (bd && bd->loop_hp_divisor > 0.0f) hp *= 1.0f + (float)loops / bd->loop_hp_divisor;
         b->max_hp = (int32_t)ceilf(hp * (1.0f + (float)loops / 20.0f) - 0.01f);
+        b->max_hp = boss_scared_hp(game, b->max_hp);
     }
     b->hp = b->max_hp;
     b->x = x;
@@ -119,7 +139,7 @@ static void spawn_bigdog_missile(NtGame *game, float x, float y, float angle_deg
     p->bouncing = 1u;
     p->bouncer = 1u; /* no Bullet2 friction or fade-out: the GML missile keeps speed = 2 until it dies */
     p->wallbounce = 6;
-    p->hostile = 26u; /* NT_GAME_DRAW_BIGDOG_MISSILE */
+    p->hostile = NT_FOE_SHOT_BIG_DOG_MISSILE; /* NT_GAME_DRAW_BIGDOG_MISSILE */
     p->source = game->acting_source;
     p->lifetime_ticks = 0u; /* dies 50 ticks after its last hit */
 }
@@ -138,7 +158,7 @@ static void spawn_boss_bouncer(NtGame *game, float x, float y, float angle_deg, 
     p->vy = -sinf(rad) * speed;
     p->angle_degrees = angle_deg;
     p->damage = damage;
-    p->hostile = 30u; /* LHBouncer: bounce = 0, dies on the first wall */
+    p->hostile = NT_FOE_SHOT_LIL_HUNTER_BOUNCER; /* LHBouncer: bounces once (port choice; the reference has bounce = 0) */
     p->source = game->acting_source;
     p->lifetime_ticks = 240u;
 }
@@ -153,6 +173,139 @@ static void lilhunter_ring(NtGame *game, NtGameBoss *b);
 static void boss_motion_add(NtGameBoss *b, float deg, float speed);
 static void boss_friction(NtGameBoss *b, float amount);
 static void bigdog_wake(NtGame *game, NtGameBoss *b);
+
+static void start_boss_death(NtGame *game, NtGameBoss *b)
+{
+    if (b->boss_id == NT_BOSS_BANDIT) {
+        /* BanditBoss/Destroy_0: two scrDrop(200, 0); Rebel's line on loop 0. */
+        unsigned k, n;
+        for (k = 0u; k < 2u; ++k)
+            for (n = 0u; n < 32u; ++n)
+                if (nt_game_spawn_enemy_drop(game, "Bandit", b->x + (k ? 8.0f : -8.0f), b->y,
+                    nt_rng_next(&game->rng))) break;
+        if (!b->loops && team_race(game, NT_RACE_REBEL))
+            emit_sfx(game, NT_SND_sndMutant10KillBigBandit, NT_SFX_PLAY);
+        if (game->can_oasis) {
+            game->can_oasis = 0u;
+            kill_all_enemies_for_secret_portal(game); /* BanditBoss/Destroy_0.gml:13-22 */
+            game->secret_portal_area = 101;
+            (void)nt_game_portal_spawn(game, NT_PORTAL_EXIT_NORMAL, b->x, b->y, false);
+            game->portal_active = true;
+            game->portal_x = b->x;
+            game->portal_y = b->y;
+        }
+    } else if (b->boss_id == NT_BOSS_VAN) {
+        /* Van/Destroy_0.gml:5-13: 3 drops + 3 PopoExplosions + 7 BlueFlames (they do no harm) */
+        unsigned vk;
+        for (vk = 0u; vk < 3u; ++vk) {
+            (void)nt_game_spawn_enemy_drop(game, "Grunt", b->x, b->y, nt_rng_next(&game->rng));
+            nt_game_spawn_explosion_typed(game,
+                b->x + rng_range(&game->rng, -12.0f, 12.0f),
+                b->y + rng_range(&game->rng, -12.0f, 12.0f), NT_EXPLO_POPO);
+        }
+        spawn_blue_flames(game, b->x, b->y, 7u, 48.0f);
+        emit_sfx(game, NT_SND_sndIDPDNadeExplo, NT_SFX_PLAY);
+        if (!game->debug_map_active && b->loops > 2u) {
+            /* Van/Destroy_0.gml:19-23: only a freak van releases PopoFreaks. */
+            for (vk = 0u; vk < 3u && nt_game_live_enemies(game) < 24u; ++vk)
+                (void)nt_game_spawn_enemy(game, "PopoFreak", b->x, b->y, nt_rng_next(&game->rng));
+        }
+    } else if (b->boss_id == NT_BOSS_SCRAP) {
+        /* ScrapBoss/Destroy_0: scrDrop(0, 100), then BigDogExplo. */
+        nt_rng_seed(&game->weapon_rng, game->weapon_seed ^ WEAPON_STREAM ^ b->boss_id);
+        (void)spawn_weapon_pickup(game, b->x, b->y, decide_slice_weapon(game, 0), true, false, true);
+        b->dead_ticks = 50u;
+    } else if (b->boss_id == NT_BOSS_LIL_HUNTER) {
+        /* LilHunter/Destroy_0: PortalClear, Explosion, 80 TrapFire, then LilHunterDie. */
+        const NtEntity *p = nt_game_player(game);
+        unsigned n;
+        clear_walls_box(game, b->x, b->y, 32.0f);
+        nt_game_spawn_explosion_typed(game, b->x, b->y, NT_EXPLO_NORMAL);
+        lilhunter_ring(game, b);
+        for (n = 0u; n < 32u; ++n) /* scrDrop(200, 0): a pickup for sure */
+            if (nt_game_spawn_enemy_drop(game, "Bandit", b->x, b->y, nt_rng_next(&game->rng))) break;
+        emit_sfx(game, NT_SND_sndLilHunterBreak, NT_SFX_PLAY);
+        b->bounces = 0u;
+        b->orbit_dist = rng_range(&game->rng, 5.0f, 10.0f) * (nt_rng_bounded(&game->rng, 2u) ? 1.0f : -1.0f);
+        b->move_dir = p ? atan2f(-(p->y - b->y), p->x - b->x) * 180.0f / NT_PI
+                        : rng_range(&game->rng, 0.0f, 360.0f);
+        b->vx = cosf(b->move_dir * NT_PI / 180.0f) * 2.0f;
+        b->vy = -sinf(b->move_dir * NT_PI / 180.0f) * 2.0f;
+        b->dead_ticks = 600u;
+    } else if (b->boss_id == NT_BOSS_FROG_QUEEN) {
+        /* FrogQueen/Destroy_0: with a golden weapon in hand she also leaves the Frog Pistol,
+           which turns golden once stored in the Crown Vault chest. */
+        const NtWeaponData *w1 = nt_game_current_weapon(game), *w2 = nt_game_secondary_weapon(game);
+        if ((w1 && nt_weapon_is_gold(w1->id)) || (w2 && nt_weapon_is_gold(w2->id)))
+            (void)spawn_weapon_pickup(game, b->x, b->y, 120u, true, false, true); /* wep_frog_pistol */
+        /* FrogQueen/Destroy_0: two sure drops, then FrogQueenDeath (sprFrogQueenDying). */
+        unsigned k, n;
+        for (k = 0u; k < 2u; ++k)
+            for (n = 0u; n < 32u; ++n)
+                if (nt_game_spawn_enemy_drop(game, "Bandit", b->x + (k ? 8.0f : -8.0f), b->y,
+                    nt_rng_next(&game->rng))) break;
+        b->dead_ticks = 75u; /* 30 frames at 0.4 */
+    } else if (b->boss_id == NT_BOSS_TECHNOMANCER) {
+        /* TechnoMancer/Destroy_0.gml: the others switch at once; 2 drops. */
+        size_t ti;
+        unsigned others = 0u;
+        (void)nt_game_spawn_enemy_drop(game, "Bandit", b->x - 8.0f, b->y, nt_rng_next(&game->rng));
+        (void)nt_game_spawn_enemy_drop(game, "Bandit", b->x + 8.0f, b->y, nt_rng_next(&game->rng));
+        for (ti = 0u; ti < NT_GAME_BOSS_CAPACITY; ++ti) {
+            NtGameBoss *o = &game->boss_storage[ti];
+            if (o == b || !game->boss_used[ti] || !o->active || o->dead ||
+                o->boss_id != NT_BOSS_TECHNOMANCER) continue;
+            o->alarm4 = 1u;
+            ++others;
+        }
+        b->phase = others ? TECHNO_DISAPPEAR : TECHNO_DEAD;
+        if (!others) emit_sfx(game, NT_SND_sndTechnomancerDead, NT_SFX_PLAY);
+    } else if (b->boss_id == NT_BOSS_LAST) {
+        /* Last/Destroy_0.gml + LastDie: clear hostile projectiles, 3 PopoExplosions, BigPortal to next loop! */
+        size_t pi;
+        for (pi = 0u; pi < NT_GAME_PROJECTILE_CAPACITY; ++pi) {
+            if (game->projectile_used[pi] && game->projectile_storage[pi].hostile)
+                release_projectile(game, pi, PROJECTILE_DESTROY_HIT);
+        }
+        if (!game->debug_map_active)
+            win_begin(game, NT_WIN_CAPTAIN, NT_WIN_LASTDIE, b->x, b->y, 18u);
+        game->win_body_x = b->x;
+        game->win_body_y = b->y;
+        b->active = 0u; /* Last/Destroy_0: the object is gone, LastDie takes its place */
+    } else if (b->boss_id == NT_BOSS_NOTHING) {
+        /* Nothing/Destroy_0: enemies and hostile projectiles go; NothingDeath follows. */
+        size_t pi;
+        for (pi = 0u; pi < NT_GAME_PROJECTILE_CAPACITY; ++pi)
+            if (game->projectile_used[pi] && game->projectile_storage[pi].hostile)
+                release_projectile(game, pi, PROJECTILE_DESTROY_HIT);
+        kill_all_enemies_for_secret_portal(game);
+        b->alarm4 = 0u;
+        b->dead_ticks = 110u; /* 90 of explosions + the death animation */
+        emit_sfx(game, NT_SND_sndNothingDeath1, NT_SFX_PLAY);
+    } else if (b->boss_id == NT_BOSS_NOTHING2) {
+        /* Nothing2/Destroy_0, then Nothing2Death for 80 ticks. */
+        size_t pi;
+        for (pi = 0u; pi < NT_GAME_PROJECTILE_CAPACITY; ++pi)
+            if (game->projectile_used[pi] && game->projectile_storage[pi].hostile)
+                release_projectile(game, pi, PROJECTILE_DESTROY_HIT);
+        emit_sfx(game, NT_SND_sndNothing2DeadStart, NT_SFX_PLAY);
+        (void)nt_game_spawn_enemy_drop(game, "Bandit", b->x - 10.0f, b->y, nt_rng_next(&game->rng));
+        (void)nt_game_spawn_enemy_drop(game, "Bandit", b->x + 10.0f, b->y, nt_rng_next(&game->rng));
+        b->dead_ticks = 80u;
+    } else if (b->boss_id == NT_BOSS_HYPER_CRYSTAL) {
+        /* HyperCrystal/Destroy_0: three drops. */
+        unsigned k;
+        for (k = 0u; k < 3u; ++k)
+            (void)nt_game_spawn_enemy_drop(game, "LaserCrystal", b->x + (float)k * 8.0f - 8.0f, b->y,
+                nt_rng_next(&game->rng));
+        if (nt_rng_bounded(&game->rng, 100u) < 5u) {
+            nt_rng_seed(&game->weapon_rng, game->weapon_seed ^ WEAPON_STREAM ^ b->boss_id);
+            (void)spawn_weapon_pickup(game, b->x, b->y, decide_slice_weapon(game, 0), true, false, true);
+        }
+    } else {
+        nt_game_spawn_explosion_typed(game, b->x, b->y, NT_EXPLO_NORMAL);
+    }
+}
 
 bool nt_game_damage_boss(NtGame *game, size_t slot, float damage)
 {
@@ -212,137 +365,10 @@ bool nt_game_damage_boss(NtGame *game, size_t slot, float damage)
         bd = nt_boss_by_id(b->boss_id);
         if (bd && bd->raddrop > 0u)
             (void)nt_game_spawn_rads_ex(game, b->x, b->y, bd->raddrop, 0.0f, 0.0f, false, false, 0u);
-        if (b->boss_id == NT_BOSS_BANDIT) {
-            /* BanditBoss/Destroy_0: two scrDrop(200, 0); Rebel's line on loop 0. */
-            unsigned k, n;
-            for (k = 0u; k < 2u; ++k)
-                for (n = 0u; n < 32u; ++n)
-                    if (nt_game_spawn_enemy_drop(game, "Bandit", b->x + (k ? 8.0f : -8.0f), b->y,
-                        nt_rng_next(&game->rng))) break;
-            if (!b->loops && team_race(game, NT_RACE_REBEL))
-                emit_sfx(game, NT_SND_sndMutant10KillBigBandit, NT_SFX_PLAY);
-            if (game->can_oasis) {
-                game->can_oasis = 0u;
-                kill_all_enemies_for_secret_portal(game); /* BanditBoss/Destroy_0.gml:13-22 */
-                game->secret_portal_area = 101;
-                (void)nt_game_portal_spawn(game, NT_PORTAL_EXIT_NORMAL, b->x, b->y, false);
-                game->portal_active = true;
-                game->portal_x = b->x;
-                game->portal_y = b->y;
-            }
-        } else if (b->boss_id == NT_BOSS_VAN) {
-            /* Van/Destroy_0.gml:5-13: 3 drops + 3 PopoExplosions + 7 BlueFlames! */
-            unsigned vk;
-            for (vk = 0u; vk < 3u; ++vk) {
-                (void)nt_game_spawn_enemy_drop(game, "Grunt", b->x, b->y, nt_rng_next(&game->rng));
-                nt_game_spawn_explosion_typed(game,
-                    b->x + rng_range(&game->rng, -12.0f, 12.0f),
-                    b->y + rng_range(&game->rng, -12.0f, 12.0f), NT_EXPLO_POPO);
-            }
-            for (vk = 0u; vk < 21u; ++vk) { /* 3 x 7 BlueFlame, orandom(48) */
-                (void)queue_hostile_projectile(game, b->x + rng_range(&game->rng, -48.0f, 48.0f),
-                    b->y + rng_range(&game->rng, -48.0f, 48.0f),
-                    rng_range(&game->rng, 0.0f, 360.0f), 2.0f, 2.0f, 33u);
-            }
-            emit_sfx(game, NT_SND_sndIDPDNadeExplo, NT_SFX_PLAY);
-            if (!game->debug_map_active && b->loops > 2u) {
-                /* Van/Destroy_0.gml:19-23: only a freak van releases PopoFreaks. */
-                for (vk = 0u; vk < 3u && nt_game_live_enemies(game) < 24u; ++vk)
-                    (void)nt_game_spawn_enemy(game, "PopoFreak", b->x, b->y, nt_rng_next(&game->rng));
-            }
-        } else if (b->boss_id == NT_BOSS_SCRAP) {
-            /* ScrapBoss/Destroy_0: scrDrop(0, 100), then BigDogExplo. */
-            (void)spawn_weapon_pickup(game, b->x, b->y, decide_slice_weapon(game, 0), true, false, true);
-            b->dead_ticks = 50u;
-        } else if (b->boss_id == NT_BOSS_LIL_HUNTER) {
-            /* LilHunter/Destroy_0: PortalClear, Explosion, 80 TrapFire, then LilHunterDie. */
-            const NtEntity *p = nt_game_player(game);
-            unsigned n;
-            clear_walls_box(game, b->x, b->y, 32.0f);
-            nt_game_spawn_explosion_typed(game, b->x, b->y, NT_EXPLO_NORMAL);
-            lilhunter_ring(game, b);
-            for (n = 0u; n < 32u; ++n) /* scrDrop(200, 0): a pickup for sure */
-                if (nt_game_spawn_enemy_drop(game, "Bandit", b->x, b->y, nt_rng_next(&game->rng))) break;
-            emit_sfx(game, NT_SND_sndLilHunterBreak, NT_SFX_PLAY);
-            b->bounces = 0u;
-            b->orbit_dist = rng_range(&game->rng, 5.0f, 10.0f) * (nt_rng_bounded(&game->rng, 2u) ? 1.0f : -1.0f);
-            b->move_dir = p ? atan2f(-(p->y - b->y), p->x - b->x) * 180.0f / NT_PI
-                            : rng_range(&game->rng, 0.0f, 360.0f);
-            b->vx = cosf(b->move_dir * NT_PI / 180.0f) * 2.0f;
-            b->vy = -sinf(b->move_dir * NT_PI / 180.0f) * 2.0f;
-            b->dead_ticks = 600u;
-        } else if (b->boss_id == NT_BOSS_FROG_QUEEN) {
-            /* FrogQueen/Destroy_0: with a golden weapon in hand she also leaves the Frog Pistol,
-               which turns golden once stored in the Crown Vault chest. */
-            const NtWeaponData *w1 = nt_game_current_weapon(game), *w2 = nt_game_secondary_weapon(game);
-            if ((w1 && nt_weapon_is_gold(w1->id)) || (w2 && nt_weapon_is_gold(w2->id)))
-                (void)spawn_weapon_pickup(game, b->x, b->y, 120u, true, false, true); /* wep_frog_pistol */
-            /* FrogQueen/Destroy_0: two sure drops, then FrogQueenDeath (sprFrogQueenDying). */
-            unsigned k, n;
-            for (k = 0u; k < 2u; ++k)
-                for (n = 0u; n < 32u; ++n)
-                    if (nt_game_spawn_enemy_drop(game, "Bandit", b->x + (k ? 8.0f : -8.0f), b->y,
-                        nt_rng_next(&game->rng))) break;
-            b->dead_ticks = 75u; /* 30 frames at 0.4 */
-        } else if (b->boss_id == NT_BOSS_TECHNOMANCER) {
-            /* TechnoMancer/Destroy_0.gml: the others switch at once; 2 drops. */
-            size_t ti;
-            unsigned others = 0u;
-            (void)nt_game_spawn_enemy_drop(game, "Bandit", b->x - 8.0f, b->y, nt_rng_next(&game->rng));
-            (void)nt_game_spawn_enemy_drop(game, "Bandit", b->x + 8.0f, b->y, nt_rng_next(&game->rng));
-            for (ti = 0u; ti < NT_GAME_BOSS_CAPACITY; ++ti) {
-                NtGameBoss *o = &game->boss_storage[ti];
-                if (o == b || !game->boss_used[ti] || !o->active || o->dead ||
-                    o->boss_id != NT_BOSS_TECHNOMANCER) continue;
-                o->alarm4 = 1u;
-                ++others;
-            }
-            b->phase = others ? TECHNO_DISAPPEAR : TECHNO_DEAD;
-            if (!others) emit_sfx(game, NT_SND_sndTechnomancerDead, NT_SFX_PLAY);
-        } else if (b->boss_id == NT_BOSS_LAST) {
-            /* Last/Destroy_0.gml + LastDie: clear hostile projectiles, 3 PopoExplosions, BigPortal to next loop! */
-            size_t pi;
-            for (pi = 0u; pi < NT_GAME_PROJECTILE_CAPACITY; ++pi) {
-                if (game->projectile_used[pi] && game->projectile_storage[pi].hostile)
-                    release_projectile(game, pi, PROJECTILE_DESTROY_HIT);
-            }
-            if (!game->debug_map_active)
-                win_begin(game, NT_WIN_CAPTAIN, NT_WIN_LASTDIE, b->x, b->y, 18u);
-            game->win_body_x = b->x;
-            game->win_body_y = b->y;
-            b->active = 0u; /* Last/Destroy_0: the object is gone, LastDie takes its place */
-        } else if (b->boss_id == NT_BOSS_NOTHING) {
-            /* Nothing/Destroy_0: enemies and hostile projectiles go; NothingDeath follows. */
-            size_t pi;
-            for (pi = 0u; pi < NT_GAME_PROJECTILE_CAPACITY; ++pi)
-                if (game->projectile_used[pi] && game->projectile_storage[pi].hostile)
-                    release_projectile(game, pi, PROJECTILE_DESTROY_HIT);
-            kill_all_enemies_for_secret_portal(game);
-            b->alarm4 = 0u;
-            b->dead_ticks = 110u; /* 90 of explosions + the death animation */
-            emit_sfx(game, NT_SND_sndNothingDeath1, NT_SFX_PLAY);
-        } else if (b->boss_id == NT_BOSS_NOTHING2) {
-            /* Nothing2/Destroy_0, then Nothing2Death for 80 ticks. */
-            size_t pi;
-            for (pi = 0u; pi < NT_GAME_PROJECTILE_CAPACITY; ++pi)
-                if (game->projectile_used[pi] && game->projectile_storage[pi].hostile)
-                    release_projectile(game, pi, PROJECTILE_DESTROY_HIT);
-            emit_sfx(game, NT_SND_sndNothing2DeadStart, NT_SFX_PLAY);
-            (void)nt_game_spawn_enemy_drop(game, "Bandit", b->x - 10.0f, b->y, nt_rng_next(&game->rng));
-            (void)nt_game_spawn_enemy_drop(game, "Bandit", b->x + 10.0f, b->y, nt_rng_next(&game->rng));
-            b->dead_ticks = 80u;
-        } else if (b->boss_id == NT_BOSS_HYPER_CRYSTAL) {
-            /* HyperCrystal/Destroy_0: three drops. */
-            unsigned k;
-            for (k = 0u; k < 3u; ++k)
-                (void)nt_game_spawn_enemy_drop(game, "LaserCrystal", b->x + (float)k * 8.0f - 8.0f, b->y,
-                    nt_rng_next(&game->rng));
-            if (nt_rng_bounded(&game->rng, 100u) < 5u)
-                (void)spawn_weapon_pickup(game, b->x, b->y, decide_slice_weapon(game, 0), true, false, true);
-        } else {
-            nt_game_spawn_explosion_typed(game, b->x, b->y, NT_EXPLO_NORMAL);
-        }
+        start_boss_death(game, b);
         nt_game_add_freeze(game, 50u); /* boss death */
+        if (b->boss_id != NT_BOSS_NOTHING && b->boss_id != NT_BOSS_NOTHING2) /* no event_inherited there */
+            reward_kill(game); /* enemy/Destroy_0.gml: Lucky Shot, Bloodlust, Trigger Fingers... */
         ++game->enemies_killed;
         if (b->boss_id == NT_BOSS_VAN || b->boss_id == NT_BOSS_LAST || b->boss_id == NT_BOSS_LIL_HUNTER)
             game->want_van_canspawn = 1u; /* Van/Destroy_0.gml:21, scrOnPopoKill */
@@ -436,6 +462,7 @@ static void bigdog_wake(NtGame *game, NtGameBoss *b)
     b->sleep_timer = 20u;
     b->max_hp = (int32_t)ceilf((float)nt_boss_scaled_hp(NT_BOSS_SCRAP, b->loops) *
         (1.0f + (float)b->loops / 20.0f));
+    b->max_hp = boss_scared_hp(game, b->max_hp);
     b->hp = b->max_hp;
     b->image_index = 0.0f;
     clear_walls_radius(game, b->x, b->y, 36.0f, false);
@@ -447,7 +474,7 @@ static void bigdog_wake(NtGame *game, NtGameBoss *b)
         dust->vx = cosf((float)i * 36.0f * NT_PI / 180.0f) * 8.0f;
         dust->vy = -sinf((float)i * 36.0f * NT_PI / 180.0f) * 8.0f;
         dust->life_frames = 12u;
-        dust->bullet_hit = 19u;
+        dust->bullet_hit = NT_FX_DUST;
     }
     for (i = 0u; i < NT_GAME_ENEMY_CAPACITY; ++i) {
         NtGameEnemy *e = &game->enemy_storage[i];

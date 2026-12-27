@@ -1,6 +1,8 @@
 /* Level transients, spawning and area population.
    Part of nt_gameplay.c: it is included from there, in this order, and is not compiled on its own. */
 
+static void stop_cuz_crying(NtGame *game); /* area_events.inc */
+
 static void clear_level_transients(NtGame *game)
 {
     size_t i;
@@ -18,6 +20,7 @@ static void clear_level_transients(NtGame *game)
     (void)nt_spawn_queue_init(&game->enemy_spawn_queue,
         game->enemy_spawn_storage, NT_GAME_SPAWN_QUEUE_CAPACITY);
     memset(game->corpse_storage, 0, sizeof(game->corpse_storage));
+    memset(game->floor_marks, 0, sizeof(game->floor_marks));
     memset(game->pending_maggot_bursts, 0, sizeof(game->pending_maggot_bursts));
     game->corpse_ring.next = game->corpse_ring.count = 0;
     for (i = 0; i < NT_GAME_BOSS_CAPACITY; ++i) {
@@ -36,7 +39,7 @@ static void clear_level_transients(NtGame *game)
     game->van_can_board = 0u;
     game->van_boarded = 0u;
     game->cuz_active = 0u;
-    if (game->cuz_crying) emit_sfx(game, NT_SND_sndCuzCryNew, NT_SFX_STOP); /* YungCuz/Other_5.gml */
+    stop_cuz_crying(game);
     game->cuz_crying = 0u;
     game->desk_pending = 0u;
     game->popo_waiting = 0u;
@@ -49,6 +52,7 @@ static void clear_level_transients(NtGame *game)
         if (nt_pool_release(&game->pickup_pool, h)) ++game->pickups_cleared_on_level;
     }
     memset(game->decor_storage, 0, sizeof(game->decor_storage));
+    memset(game->blue_flames, 0, sizeof(game->blue_flames));
     memset(game->zaps, 0, sizeof(game->zaps));
     game->crown_pet.active = 0u; /* Player/Other_4.gml: respawns beside the player */
     memset(game->lasers, 0, sizeof(game->lasers));
@@ -101,6 +105,7 @@ static void restart_simple_level(NtGame *game)
     game->player_invulnerability_ticks = 0;
     game->player_death_animation_ticks = 0;
     game->game_over = false;
+    game->team_down = game->melt_last = game->melt_show = 0u;
     game->weapon_index = 0u;
     game->secondary_weapon_id = 0u;
     game->reload_frames = 0u;
@@ -160,6 +165,7 @@ static bool damage_player_impl(NtGame *game, float damage, float knockback_direc
     if (player->hp <= 0 && game->strong_spirit_ready) {
         player->hp = 1;
         game->strong_spirit_ready = 0u;
+        emit_sfx(game, NT_SND_sndStrongSpiritLost, NT_SFX_PLAY);
         game->strong_spirit_can_refill = 0u;
         game->strong_spirit_index = 0.0f;
         game->player_invulnerability_ticks = 30u;
@@ -175,6 +181,7 @@ static bool damage_player_impl(NtGame *game, float damage, float knockback_direc
     /* Sharp Teeth (scrPlayerProcTakeDamage.gml:6): deal 2x damage taken to all enemies on screen! */
     if (nt_game_has_mutation(game, NT_MUT_SHARP_TEETH)) {
         size_t ei;
+        bool bitten = false;
         spawn_player_fx(game, NT_PFX_SHARP_TEETH, true, player->x, player->y, 7u);
         for (ei = 0; ei < NT_GAME_ENEMY_CAPACITY; ++ei) {
             NtGameEnemy *en = &game->enemy_storage[ei];
@@ -183,8 +190,14 @@ static bool damage_player_impl(NtGame *game, float damage, float knockback_direc
             te = nt_entity_get(&game->entities, en->entity);
             if (te && te->state == NT_ENTITY_ALIVE && hypotf(te->x - player->x, te->y - player->y) <= 240.0f) {
                 (void)nt_game_damage_enemy(game, en->entity, damage * 2.0f, 2.0f, 0.0f);
+                bitten = true;
             }
         }
+        for (ei = 0u; ei < NT_GAME_BOSS_CAPACITY; ++ei)
+            if (boss_is_foe(game, ei) &&
+                hypotf(game->boss_storage[ei].x - player->x, game->boss_storage[ei].y - player->y) <= 240.0f)
+                bitten |= nt_game_damage_boss(game, ei, damage * 2.0f);
+        if (bitten) emit_sfx(game, NT_SND_sndSharpTeeth, NT_SFX_PLAY);
     }
     if (player->hp <= 0) {
         NtPlayerState *ps = &game->players[0];
@@ -326,13 +339,16 @@ static void resolve_enemy_player_contacts(NtGame *game)
                 continue;
             }
         }
+        /* enemy/Collision_Player.gml:3: with Gamma Guts an enemy at 6 hp or less never hurts on contact,
+           whether or not this touch's gamma hit landed. Tougher ones still do. */
+        const bool gamma_safe = nt_game_has_mutation(game, NT_MUT_GAMMA_GUTS) && entity->hp <= 6;
         if (enemy->source && (strcmp(enemy->source->name, "Exploder") == 0 ||
             strcmp(enemy->source->name, "SuperFrog") == 0 ||
             strcmp(enemy->source->name, "ExploFreak") == 0 ||
             strcmp(enemy->source->name, "RadMaggot") == 0)) {
             /* Exploder/Collision_Player.gml:4-5 & SuperFrog/Collision_Player.gml:1-2:
                event_inherited() contact damage, then hp = 0 (instant detonation!). */
-            if (enemy->melee_damage > 0.0f && enemy->can_melee &&
+            if (!gamma_safe && enemy->melee_damage > 0.0f && enemy->can_melee &&
                 !game->player_invulnerability_ticks) {
                 const float angle = atan2f(entity->y - player->y,
                     entity->x - player->x) * 180.0f / NT_PI;
@@ -343,7 +359,7 @@ static void resolve_enemy_player_contacts(NtGame *game)
             if (player->hp <= 0) return;
             continue;
         }
-        if (enemy->melee_damage > 0.0f && enemy->can_melee &&
+        if (!gamma_safe && enemy->melee_damage > 0.0f && enemy->can_melee &&
             !game->player_invulnerability_ticks) {
             const float angle = atan2f(entity->y - player->y,
                 entity->x - player->x) * 180.0f / NT_PI;
@@ -427,7 +443,7 @@ static bool spawn_enemy_with_flags(NtGame *game, const char *name, float x,
         enemy->max_hp = ceilf(enemy->max_hp * (1.0f + (float)game->want_boss_loops / 20.0f));
     if (!(flags & NT_SPAWN_FLAG_PROP) && nt_game_has_mutation(game, NT_MUT_SCARIER_FACE)) {
         /* scrEnemyApplyCreationEffects.gml:18: Scarier Face reduces enemy HP by 20%! */
-        const float sf = ceilf(enemy->max_hp * 0.8f);
+        const float sf = floorf(enemy->max_hp * 0.8f);
         enemy->max_hp = sf < 1.0f ? 1.0f : sf;
     }
     /* scrEnemyApplyCreationEffects.gml:34 (bosses are exempt). */
@@ -670,7 +686,7 @@ static void service_maggot_bursts(NtGame *game)
         { /* MaggotExplosion/Create_0: six smoke puffs and three blood streaks */
             unsigned s;
             for (s = 0u; s < 6u; ++s)
-                spawn_weapon_fx(game, 19u, burst->x, burst->y, cosf((float)s * 1.0471976f) * 4.5f,
+                spawn_weapon_fx(game, NT_FX_DUST, burst->x, burst->y, cosf((float)s * 1.0471976f) * 4.5f,
                     sinf((float)s * 1.0471976f) * 4.5f, 0.0f, 10u);
             spawn_blood_streaks(game, burst->x, burst->y, rng_range(&game->rng, 0.0f, 360.0f));
         }
@@ -943,7 +959,7 @@ static bool spawn_world_branch_at(NtGame *game, int16_t area_id,
                 memset(ip, 0, sizeof(*ip));
                 ip->x = px; ip->y = py;
                 ip->life_frames = 52u; /* 40 charge + 12 close (IDPDSpawn/Create+Alarm_0) */
-                ip->bullet_hit = 12u;
+                ip->bullet_hit = NT_FX_IDPD_SPAWN;
                 any = true;
             } else if (nt_game_spawn_enemy(game, enemy_name,
                 px + (float)((int)nt_rng_bounded(rng, 5u) - 2),
@@ -965,6 +981,361 @@ static uint32_t area_gml_difficulty(int16_t area_id, uint16_t subarea, uint16_t 
     if (base_area > 7) base_area = 7;
     for (n = 1; n < base_area; ++n) result += max_sub[n];
     return result;
+}
+
+static bool populate_pizza_sewers(NtGame *game, const uint8_t *flags, uint16_t width, int16_t area_id,
+    const NtEntity *player, NtRng *rng, const size_t limit, size_t *i)
+{
+    if (area_id == 102) {
+        size_t best_cell = limit;
+        float best_d = -1.0f;
+        for (*i = 0; *i < limit; ++*i) {
+            const float px = (float)(*i % width) * NT_GAME_TILE_SIZE + 16.0f;
+            const float py = (float)(*i / width) * NT_GAME_TILE_SIZE + 16.0f;
+            float d;
+            if (!(flags[*i] & NT_CANDIDATE_ENEMY) || game->tiles[*i] != NT_TILE_FLOOR) continue;
+            d = player ? hypotf(px - player->x, py - player->y) : 1.0f;
+            if (d > best_d) { best_d = d; best_cell = *i; }
+        }
+        if (best_cell < limit) {
+            const float bx = (float)(best_cell % width) * NT_GAME_TILE_SIZE + 16.0f;
+            const float by = (float)(best_cell / width) * NT_GAME_TILE_SIZE + 16.0f;
+            size_t t;
+            for (t = 0; t < 4u; ++t)
+                (void)nt_game_spawn_enemy(game, "Turtle",
+                    bx + (float)((int)nt_rng_bounded(rng, 5u) - 2),
+                    by + (float)((int)nt_rng_bounded(rng, 5u) - 2), nt_rng_next(rng));
+            (void)nt_game_spawn_enemy(game, "Rat", bx, by, nt_rng_next(rng));
+        }
+        return true;
+    }
+    return false;
+}
+
+/* Pass 1: every floor may hold an enemy. */
+static void populate_floors(NtGame *game, const uint8_t *flags, uint16_t width, int16_t area_id,
+    uint16_t subarea, uint16_t max_subarea, uint16_t loops, const NtEntity *player, NtRng *rng,
+    const uint32_t hard, const size_t limit, size_t *i)
+{
+    {
+        const size_t max_cap = loops ? 64u : 48u; /* 16 or more slots stay free for spawns */
+        const uint32_t roll_den = 10u + hard;
+        const bool blood = nt_game_has_crown(game, NT_CROWN_BLOOD);
+        /* Pass 1 */
+        for (*i = 0; *i < limit; ++*i) {
+            const float px = (float)(*i % width) * NT_GAME_TILE_SIZE + 16.0f;
+            const float py = (float)(*i / width) * NT_GAME_TILE_SIZE + 16.0f;
+            size_t pi, ei;
+            bool blocked = false;
+            if (nt_game_logical_enemies(game) >= max_cap) break;
+            if (!(flags[*i] & NT_CANDIDATE_ENEMY) || game->tiles[*i] != NT_TILE_FLOOR) continue;
+            if (player && hypotf(px - player->x, py - player->y) <= 176.0f) continue; /* scrPopEnemies.gml:8 */
+            for (pi = 0; pi < NT_GAME_PICKUP_CAPACITY; ++pi) {
+                if (game->pickup_used[pi] && hypotf(game->pickup_storage[pi].x - px,
+                    game->pickup_storage[pi].y - py) < 20.0f) { blocked = true; break; }
+            }
+            if (blocked) continue; /* scrPopulate.gml:21 !place_meeting(__props) */
+            for (ei = 0; ei < NT_GAME_ENEMY_CAPACITY; ++ei) {
+                const NtEntity *ent;
+                if (!game->enemy_used[ei] || !game->enemy_storage[ei].active ||
+                    game->enemy_storage[ei].dead) continue;
+                ent = nt_entity_get_const(&game->entities, game->enemy_storage[ei].entity);
+                if (ent && hypotf(ent->x - px, ent->y - py) < 28.0f) { blocked = true; break; }
+            }
+            if (blocked) continue;
+            if (nt_rng_bounded(rng, roll_den) < hard) {
+                (void)spawn_world_branch_at(game, area_id, subarea, max_subarea, loops, px, py,
+                    (flags[*i] & NT_CANDIDATE_STYLEB) != 0u, rng);
+            }
+            /* scrPopulate.gml:193-198: the Crown of Blood rolls every floor once more. */
+            if (blood && nt_game_logical_enemies(game) < max_cap &&
+                nt_rng_bounded(rng, 8u + hard) < hard)
+                (void)spawn_world_branch_at(game, area_id, subarea, max_subarea, loops, px, py,
+                    (flags[*i] & NT_CANDIDATE_STYLEB) != 0u, rng);
+        }
+    }
+}
+
+static void populate_minimum(NtGame *game, const uint8_t *flags, uint16_t width, int16_t area_id,
+    uint16_t subarea, uint16_t max_subarea, uint16_t loops, const NtEntity *player, NtRng *rng,
+    const uint32_t min_cap, const size_t limit, size_t *i, size_t guard)
+{
+    while (nt_game_logical_enemies(game) < min_cap && guard < 128u) {
+        size_t valid = 0, pick, chosen = limit, ei;
+        bool too_close = false;
+        ++guard;
+        for (*i = 0; *i < limit; ++*i) {
+            const float px = (float)(*i % width) * NT_GAME_TILE_SIZE + 16.0f;
+            const float py = (float)(*i / width) * NT_GAME_TILE_SIZE + 16.0f;
+            if (!(flags[*i] & NT_CANDIDATE_ENEMY) || game->tiles[*i] != NT_TILE_FLOOR) continue;
+            if (player && hypotf(px - player->x, py - player->y) <= 160.0f) continue;
+            ++valid;
+        }
+        if (!valid) break;
+        pick = nt_rng_bounded(rng, (uint32_t)valid);
+        for (*i = 0; *i < limit; ++*i) {
+            const float px = (float)(*i % width) * NT_GAME_TILE_SIZE + 16.0f;
+            const float py = (float)(*i / width) * NT_GAME_TILE_SIZE + 16.0f;
+            if (!(flags[*i] & NT_CANDIDATE_ENEMY) || game->tiles[*i] != NT_TILE_FLOOR) continue;
+            if (player && hypotf(px - player->x, py - player->y) <= 160.0f) continue;
+            if (!pick--) { chosen = *i; break; }
+        }
+        if (chosen == limit) break;
+        {
+            const float cx = (float)(chosen % width) * NT_GAME_TILE_SIZE + 16.0f;
+            const float cy = (float)(chosen / width) * NT_GAME_TILE_SIZE + 16.0f;
+            for (ei = 0; ei < NT_GAME_ENEMY_CAPACITY; ++ei) {
+                const NtEntity *ent;
+                if (!game->enemy_used[ei] || !game->enemy_storage[ei].active ||
+                    game->enemy_storage[ei].dead) continue;
+                ent = nt_entity_get_const(&game->entities, game->enemy_storage[ei].entity);
+                if (ent && hypotf(ent->x - cx, ent->y - cy) < 28.0f) { too_close = true; break; }
+            }
+            if (too_close) continue;
+            (void)spawn_world_branch_at(game, area_id, subarea, max_subarea, loops, cx, cy,
+                (flags[chosen] & NT_CANDIDATE_STYLEB) != 0u, rng);
+        }
+    }
+}
+
+static void populate_loop_groups(NtGame *game, int16_t area_id, uint16_t loops, NtRng *rng)
+{
+    if (loops > 0u && area_id != 102) {
+        size_t ei, snap_count = 0;
+        const char *snap_names[NT_GAME_ENEMY_CAPACITY];
+        float snap_x[NT_GAME_ENEMY_CAPACITY];
+        float snap_y[NT_GAME_ENEMY_CAPACITY];
+        for (ei = 0; ei < NT_GAME_ENEMY_CAPACITY; ++ei) {
+            const NtGameEnemy *e = &game->enemy_storage[ei];
+            const NtEntity *ent;
+            const char *en;
+            if (!game->enemy_used[ei] || !e->active || e->dead || e->is_prop || !e->source) continue;
+            en = e->source->name;
+            if (is_mimic_name(en) || strcmp(en, "MaggotSpawn") == 0 ||
+                (strcmp(en, "Turret") == 0 && e->rage == 2u)) continue;
+            ent = nt_entity_get_const(&game->entities, e->entity);
+            if (!ent) continue;
+            if (strcmp(en, "GoldScorpion") == 0) en = "Scorpion";
+            else if (strcmp(en, "GoldSnowTank") == 0) en = "SnowTank";
+            else if (strcmp(en, "LightningCrystal") == 0) en = "LaserCrystal";
+            else if (strcmp(en, "BuffGator") == 0) en = "Gator";
+            snap_names[snap_count] = en;
+            snap_x[snap_count] = ent->x;
+            snap_y[snap_count] = ent->y;
+            ++snap_count;
+        }
+        for (ei = 0; ei < snap_count; ++ei) {
+            unsigned c;
+            if (nt_rng_bounded(rng, 60u) >= (uint32_t)loops) continue;
+            for (c = 0; c < 3u + (unsigned)loops; ++c) {
+                (void)nt_game_spawn_enemy(game, snap_names[ei],
+                    snap_x[ei] + (float)((int)nt_rng_bounded(rng, 9u) - 4),
+                    snap_y[ei] + (float)((int)nt_rng_bounded(rng, 9u) - 4),
+                    nt_rng_next(rng));
+            }
+        }
+    }
+}
+
+static void populate_chest_guards(NtGame *game, int16_t area_id, const NtEntity *player, NtRng *rng,
+    size_t *i)
+{
+    if ((area_id < 5 || area_id > 100) && area_id != 103 && area_id != 106) {
+        for (*i = 0; *i < NT_GAME_PICKUP_CAPACITY; ++*i) {
+            const NtGamePickup *chest = &game->pickup_storage[*i];
+            if (!game->pickup_used[*i] || !chest->active) continue;
+            if (chest->type != NT_PICKUP_WEAPON_CHEST && chest->type != NT_PICKUP_AMMO_CHEST &&
+                chest->type != NT_PICKUP_AMMO_CHEST_MYSTERY && chest->type != NT_PICKUP_HEALTH_CHEST &&
+                chest->type != NT_PICKUP_ROGUE_CHEST && chest->type != NT_PICKUP_GOLD_CHEST) continue;
+            /* 3DS adaptation: keep the start safe zone when a chest lands near spawn. */
+            if (player && hypotf(chest->x - player->x, chest->y - player->y) <= 120.0f) continue;
+            (void)nt_game_spawn_enemy(game, "Bandit", chest->x, chest->y, nt_rng_next(rng));
+        }
+        for (*i = 0; *i < NT_GAME_ENEMY_CAPACITY; ++*i) {
+            const NtGameEnemy *e = &game->enemy_storage[*i];
+            const NtEntity *ent;
+            if (!game->enemy_used[*i] || !e->active || e->dead || !e->source ||
+                (strcmp(e->source->name, "RadChest") != 0 &&
+                 strcmp(e->source->name, "RadChestBig") != 0)) continue;
+            ent = nt_entity_get_const(&game->entities, e->entity);
+            if (ent && (!player || hypotf(ent->x - player->x, ent->y - player->y) > 120.0f))
+                (void)nt_game_spawn_enemy(game, "Bandit", ent->x, ent->y, nt_rng_next(rng));
+        }
+    }
+}
+
+static void place_secret_entrances(NtGame *game, uint16_t width, int16_t area_id, uint16_t subarea,
+    uint16_t max_subarea, uint16_t loops, uint32_t seed, const NtEntity *player, NtRng *rng,
+    const size_t limit, size_t *i)
+{
+    {
+        float sf_x = player ? player->x : 160.0f, sf_y = player ? player->y : 160.0f;
+        float best_d = -1.0f;
+        for (*i = 0u; *i < limit; ++*i) {
+            float px, py, d;
+            if (game->tiles[*i] != NT_TILE_FLOOR) continue;
+            px = (float)(*i % width) * NT_GAME_TILE_SIZE + 16.0f;
+            py = (float)(*i / width) * NT_GAME_TILE_SIZE + 16.0f;
+            d = hypotf(px - game->level_start_x, py - game->level_start_y);
+            /* 130 keeps the ProtoStatue guards (6 px off centre) outside the 115 px start zone. */
+            if (d >= 130.0f && d > best_d && !chest_near(game, px, py, 56.0f)) { best_d = d; sf_x = px; sf_y = py; }
+        }
+        /* GenCont/Alarm_2.gml:11-25: ProtoStatue in X-2 (L0: ONLY 3-2 & 5-2; L1+: 1-2, 3-2, 5-2, 7-2) */
+        if (best_d >= 0.0f && /* never on top of the player */
+            game->crown_visits < 3u && max_subarea >= 3u && subarea == 2u &&
+            ((loops > 0u && (area_id == 1 || area_id == 7)) || area_id == 3 || area_id == 5)) {
+            /* GenCont/Alarm_2.gml:18-25: about two thirds of the way to the furthest floor, not on it.
+               The 0.33 is applied to room coordinates (spawn at 10016), which also pulls the point ~100 px up-left. */
+            const float ox = game->level_start_x - 16.0f, oy = game->level_start_y - 16.0f;
+            float fx = ox, fy = oy, far_d = -1.0f, near_d = -1.0f, tx, ty;
+            for (*i = 0u; *i < limit; ++*i) if (game->tiles[*i] == NT_TILE_FLOOR) {
+                const float cx = (float)(*i % width) * NT_GAME_TILE_SIZE, cy = (float)(*i / width) * NT_GAME_TILE_SIZE;
+                const float d = hypotf(cx - ox, cy - oy);
+                if (d > far_d) { far_d = d; fx = cx; fy = cy; }
+            }
+            tx = ((10016.0f + fx - ox) * 2.0f + 10016.0f) * 0.33f - 10016.0f + ox + (float)nt_rng_bounded(rng, 129u) - 64.0f;
+            ty = ((10016.0f + fy - oy) * 2.0f + 10016.0f) * 0.33f - 10016.0f + oy + (float)nt_rng_bounded(rng, 129u) - 64.0f;
+            for (*i = 0u; *i < limit; ++*i) if (game->tiles[*i] == NT_TILE_FLOOR) {
+                const float cx = (float)(*i % width) * NT_GAME_TILE_SIZE, cy = (float)(*i / width) * NT_GAME_TILE_SIZE;
+                const float d = hypotf(cx - tx, cy - ty);
+                if (hypotf(cx + 16.0f - game->level_start_x, cy + 16.0f - game->level_start_y) < 130.0f ||
+                    chest_near(game, cx + 16.0f, cy + 16.0f, 56.0f)) continue;
+                if (near_d < 0.0f || d < near_d) { near_d = d; sf_x = cx + 16.0f; sf_y = cy + 16.0f; }
+            }
+            game->proto_statue_active = 1u;
+            game->proto_statue_x = sf_x;
+            game->proto_statue_y = sf_y;
+            game->proto_statue_max_hp = (int16_t)ceilf(120.0f * (1.0f + (float)loops / 10.0f));
+            game->proto_statue_hp = game->proto_statue_max_hp;
+            clear_walls_box(game, sf_x, sf_y, 32.0f);
+            /* ProtoStatue/Create_0.gml: four Bandits guard it. */
+            for (*i = 0u; *i < 4u; ++*i)
+                (void)nt_game_spawn_enemy(game, "Bandit", sf_x + ((*i & 1u) ? 6.0f : -6.0f),
+                    sf_y + ((*i & 2u) ? 6.0f : -6.0f), seed ^ (0x57A7u + (uint32_t)*i));
+        }
+        if (area_id == 2 && subarea == 1u) {
+            game->pizza_grate_active = 1u;
+            game->pizza_grate_x = sf_x;
+            game->pizza_grate_y = sf_y;
+        }
+        if (area_id == 3 && subarea == 1u) {
+            game->venus_car_active = 1u;
+            game->venus_car_x = sf_x;
+            game->venus_car_y = sf_y;
+        }
+        if (area_id == 5 && subarea == 1u && nt_game_has_mutation(game, NT_MUT_LAST_WISH)) {
+            game->ice_flower_active = 1u;
+            game->ice_flower_x = sf_x;
+            game->ice_flower_y = sf_y;
+        }
+    }
+}
+
+static void place_area_boss(NtGame *game, const uint8_t *flags, uint16_t width, int16_t area_id,
+    uint16_t subarea, uint16_t loops, const NtEntity *player, const size_t limit, size_t i)
+{
+    if (area_id == 1) {
+        /* scrPopulate.gml: every desert level has a WantBoss (CanOasis; 1-3 also Big Bandit, >=10% killed). */
+        game->want_boss_active = 1u;
+        game->want_boss_initial_enemies = (uint16_t)nt_game_live_enemies(game);
+        game->want_boss_count = loops > 0u ? (uint8_t)(loops * 2u > 3u ? 3u : loops * 2u) : 1u;
+        game->want_boss_timer = 120u;
+        game->want_boss_loops = (uint32_t)loops;
+    } else if (area_id == 7 && subarea == 3u) {
+        /* Palace 7-3: Nuclear Throne I at top center of the red carpet! */
+        /* FloorMaker/Step_0: NothingInactive 43 tiles up the hall from the start. */
+        const NtEntity *pl = nt_game_player(game);
+        const float tx = pl ? pl->x : (float)(width / 2u) * (float)NT_GAME_TILE_SIZE;
+        float ty = pl ? pl->y - 1376.0f : 0.0f;
+        if (ty < 3.5f * (float)NT_GAME_TILE_SIZE) ty = 3.5f * (float)NT_GAME_TILE_SIZE;
+        (void)nt_game_spawn_boss(game, NT_BOSS_NOTHING, tx, ty, (uint32_t)loops);
+    } else if ((area_id == 3 && subarea == 3u) || (area_id == 5 && subarea == 3u) ||
+        (loops > 0u && subarea == 1u && (area_id == 2 || area_id == 4 || area_id == 6 || area_id == 104))) {
+        const uint8_t bid = (area_id == 3) ? (uint8_t)NT_BOSS_SCRAP :
+            ((area_id == 5) ? (uint8_t)NT_BOSS_LIL_HUNTER :
+            ((area_id == 2) ? (uint8_t)NT_BOSS_FROG_QUEEN :
+            ((area_id == 4 || area_id == 104) ? (uint8_t)NT_BOSS_HYPER_CRYSTAL : (uint8_t)NT_BOSS_TECHNOMANCER)));
+        const unsigned spawn_n = bid == NT_BOSS_LIL_HUNTER ? 0u :
+            ((bid == NT_BOSS_TECHNOMANCER) ? (2u + (unsigned)loops) : 1u);
+        unsigned sn;
+        if (bid == NT_BOSS_LIL_HUNTER) /* WantLH/Create_0 */
+            game->lil_hunter_wait = (uint16_t)(210.0f / (1.0f + (float)loops * 0.5f));
+        if (bid == NT_BOSS_TECHNOMANCER) {
+            /* scrPopulate.gml: place them more than 120 px apart and 160 from the start, then drop
+               the nearest to the start until 2 + loops remain. */
+            float tx[64], ty[64], td[64];
+            unsigned n = 0u, k, keep;
+            const float sx = player ? player->x : (float)width * NT_GAME_TILE_SIZE * 0.5f;
+            const float sy = player ? player->y : (float)game->map_height * NT_GAME_TILE_SIZE * 0.5f;
+            for (i = 0u; i < limit && n < 64u; ++i) {
+                float px, py, d;
+                if (!(flags[i] & NT_CANDIDATE_ENEMY) || game->tiles[i] != NT_TILE_FLOOR) continue;
+                px = (float)(i % width) * NT_GAME_TILE_SIZE + 16.0f;
+                py = (float)(i / width) * NT_GAME_TILE_SIZE + 16.0f;
+                d = hypotf(px - sx, py - sy);
+                if (d <= 160.0f) continue;
+                for (k = 0u; k < n; ++k)
+                    if (hypotf(px - tx[k], py - ty[k]) <= 120.0f) break;
+                if (k < n) continue;
+                tx[n] = px; ty[n] = py; td[n] = d; ++n;
+            }
+            for (keep = spawn_n; keep > 0u && n > 0u; --keep) {
+                unsigned far = 0u;
+                for (k = 1u; k < n; ++k)
+                    if (td[k] > td[far]) far = k;
+                (void)nt_game_spawn_boss(game, bid, tx[far], ty[far], (uint32_t)loops);
+                for (k = 0u; k < 6u; ++k) { /* scrPopulate.gml: 6 PortalClear around each console */
+                    const float ox = rng_range(&game->rng, -60.0f, 60.0f);
+                    clear_walls_box(game, tx[far] + ox, ty[far] + rng_range(&game->rng, -60.0f, 60.0f), 32.0f);
+                }
+                --n;
+                tx[far] = tx[n]; ty[far] = ty[n]; td[far] = td[n];
+            }
+        } else
+        for (sn = 0u; sn < spawn_n; ++sn) {
+            float best_d = -1.0f, bx = 0.0f, by = 0.0f;
+            for (i = 0u; i < limit; ++i) {
+                float px, py, d;
+                if (!(flags[i] & NT_CANDIDATE_ENEMY) || game->tiles[i] != NT_TILE_FLOOR) continue;
+                px = (float)(i % width) * NT_GAME_TILE_SIZE + 16.0f;
+                py = (float)(i / width) * NT_GAME_TILE_SIZE + 16.0f;
+                d = player ? hypotf(px - player->x, py - player->y) : 200.0f;
+                if (sn > 0u) d -= (float)sn * 40.0f;
+                if (d > best_d) { best_d = d; bx = px; by = py; }
+            }
+            if (bid == NT_BOSS_SCRAP && player) {
+                /* scrPopulate.gml: the furthest Floor from the start, then the Floor nearest to
+                   75% of that distance along the same direction (not the far corner). */
+                float fx = player->x, fy = player->y, fd = -1.0f, nd = -1.0f, nx = bx, ny = by, wx, wy;
+                for (i = 0u; i < limit; ++i) {
+                    float px, py, d;
+                    if (game->tiles[i] != NT_TILE_FLOOR) continue;
+                    px = (float)(i % width) * NT_GAME_TILE_SIZE + 16.0f;
+                    py = (float)(i / width) * NT_GAME_TILE_SIZE + 16.0f;
+                    d = hypotf(px - player->x, py - player->y);
+                    if (d > fd) { fd = d; fx = px; fy = py; }
+                }
+                wx = player->x + (fx - player->x) * 0.75f;
+                wy = player->y + (fy - player->y) * 0.75f;
+                for (i = 0u; i < limit; ++i) {
+                    float px, py, d;
+                    if (game->tiles[i] != NT_TILE_FLOOR) continue;
+                    px = (float)(i % width) * NT_GAME_TILE_SIZE + 16.0f;
+                    py = (float)(i / width) * NT_GAME_TILE_SIZE + 16.0f;
+                    d = hypotf(px - wx, py - wy);
+                    if (nd < 0.0f || d < nd) { nd = d; nx = px; ny = py; }
+                }
+                if (nd >= 0.0f) { bx = nx; by = ny; best_d = 1.0f; }
+            }
+            if (best_d > 0.0f) {
+                NtHandle bh = nt_game_spawn_boss(game, bid,
+                    bx + (float)sn * 64.0f, by, (uint32_t)loops);
+                if (bh.index != UINT16_MAX) {
+
+                }
+            }
+        }
+    }
 }
 
 bool nt_game_spawn_area_population(NtGame *game, const uint8_t *flags,
@@ -1060,335 +1431,31 @@ bool nt_game_spawn_area_population(NtGame *game, const uint8_t *flags,
     nt_rng_seed(&rng, seed);
     player = nt_game_player(game);
     /* Pizza Sewers (102): scrPopulate.gml:259-269 spawns ONLY 4 Turtles + 1 Rat at furthest floor! */
-    if (area_id == 102) {
-        size_t best_cell = limit;
-        float best_d = -1.0f;
-        for (i = 0; i < limit; ++i) {
-            const float px = (float)(i % width) * NT_GAME_TILE_SIZE + 16.0f;
-            const float py = (float)(i / width) * NT_GAME_TILE_SIZE + 16.0f;
-            float d;
-            if (!(flags[i] & NT_CANDIDATE_ENEMY) || game->tiles[i] != NT_TILE_FLOOR) continue;
-            d = player ? hypotf(px - player->x, py - player->y) : 1.0f;
-            if (d > best_d) { best_d = d; best_cell = i; }
-        }
-        if (best_cell < limit) {
-            const float bx = (float)(best_cell % width) * NT_GAME_TILE_SIZE + 16.0f;
-            const float by = (float)(best_cell / width) * NT_GAME_TILE_SIZE + 16.0f;
-            size_t t;
-            for (t = 0; t < 4u; ++t)
-                (void)nt_game_spawn_enemy(game, "Turtle",
-                    bx + (float)((int)nt_rng_bounded(&rng, 5u) - 2),
-                    by + (float)((int)nt_rng_bounded(&rng, 5u) - 2), nt_rng_next(&rng));
-            (void)nt_game_spawn_enemy(game, "Rat", bx, by, nt_rng_next(&rng));
-        }
-        return true;
-    }
+    if (populate_pizza_sewers(game, flags, width, area_id, player, &rng, limit, &i)) return true;
     /* scrPopulate.gml:19: every floor rolls random(10 + hard) < hard, with no cap in the original.
        The ceiling (48, or 64 in loops) keeps the Old 3DS playable and leaves room in the enemy pool. */
-    {
-        const size_t max_cap = loops ? 64u : 48u; /* 16 or more slots stay free for spawns */
-        const uint32_t roll_den = 10u + hard;
-        const bool blood = nt_game_has_crown(game, NT_CROWN_BLOOD);
-        /* Pass 1 */
-        for (i = 0; i < limit; ++i) {
-            const float px = (float)(i % width) * NT_GAME_TILE_SIZE + 16.0f;
-            const float py = (float)(i / width) * NT_GAME_TILE_SIZE + 16.0f;
-            size_t pi, ei;
-            bool blocked = false;
-            if (nt_game_logical_enemies(game) >= max_cap) break;
-            if (!(flags[i] & NT_CANDIDATE_ENEMY) || game->tiles[i] != NT_TILE_FLOOR) continue;
-            if (player && hypotf(px - player->x, py - player->y) <= 176.0f) continue; /* scrPopEnemies.gml:8 */
-            for (pi = 0; pi < NT_GAME_PICKUP_CAPACITY; ++pi) {
-                if (game->pickup_used[pi] && hypotf(game->pickup_storage[pi].x - px,
-                    game->pickup_storage[pi].y - py) < 20.0f) { blocked = true; break; }
-            }
-            if (blocked) continue; /* scrPopulate.gml:21 !place_meeting(__props) */
-            for (ei = 0; ei < NT_GAME_ENEMY_CAPACITY; ++ei) {
-                const NtEntity *ent;
-                if (!game->enemy_used[ei] || !game->enemy_storage[ei].active ||
-                    game->enemy_storage[ei].dead) continue;
-                ent = nt_entity_get_const(&game->entities, game->enemy_storage[ei].entity);
-                if (ent && hypotf(ent->x - px, ent->y - py) < 28.0f) { blocked = true; break; }
-            }
-            if (blocked) continue;
-            if (nt_rng_bounded(&rng, roll_den) < hard) {
-                (void)spawn_world_branch_at(game, area_id, subarea, max_subarea, loops, px, py,
-                    (flags[i] & NT_CANDIDATE_STYLEB) != 0u, &rng);
-            }
-            /* scrPopulate.gml:193-198: the Crown of Blood rolls every floor once more. */
-            if (blood && nt_game_logical_enemies(game) < max_cap &&
-                nt_rng_bounded(&rng, 8u + hard) < hard)
-                (void)spawn_world_branch_at(game, area_id, subarea, max_subarea, loops, px, py,
-                    (flags[i] & NT_CANDIDATE_STYLEB) != 0u, &rng);
-        }
-    }
+    populate_floors(game, flags, width, area_id, subarea, max_subarea, loops, player, &rng, hard, limit, &i);
     /* Pass 2: scrPopulate.gml:183-191 minimum enemy cap (with >=28px spacing). */
-    while (nt_game_logical_enemies(game) < min_cap && guard < 128u) {
-        size_t valid = 0, pick, chosen = limit, ei;
-        bool too_close = false;
-        ++guard;
-        for (i = 0; i < limit; ++i) {
-            const float px = (float)(i % width) * NT_GAME_TILE_SIZE + 16.0f;
-            const float py = (float)(i / width) * NT_GAME_TILE_SIZE + 16.0f;
-            if (!(flags[i] & NT_CANDIDATE_ENEMY) || game->tiles[i] != NT_TILE_FLOOR) continue;
-            if (player && hypotf(px - player->x, py - player->y) <= 160.0f) continue;
-            ++valid;
-        }
-        if (!valid) break;
-        pick = nt_rng_bounded(&rng, (uint32_t)valid);
-        for (i = 0; i < limit; ++i) {
-            const float px = (float)(i % width) * NT_GAME_TILE_SIZE + 16.0f;
-            const float py = (float)(i / width) * NT_GAME_TILE_SIZE + 16.0f;
-            if (!(flags[i] & NT_CANDIDATE_ENEMY) || game->tiles[i] != NT_TILE_FLOOR) continue;
-            if (player && hypotf(px - player->x, py - player->y) <= 160.0f) continue;
-            if (!pick--) { chosen = i; break; }
-        }
-        if (chosen == limit) break;
-        {
-            const float cx = (float)(chosen % width) * NT_GAME_TILE_SIZE + 16.0f;
-            const float cy = (float)(chosen / width) * NT_GAME_TILE_SIZE + 16.0f;
-            for (ei = 0; ei < NT_GAME_ENEMY_CAPACITY; ++ei) {
-                const NtEntity *ent;
-                if (!game->enemy_used[ei] || !game->enemy_storage[ei].active ||
-                    game->enemy_storage[ei].dead) continue;
-                ent = nt_entity_get_const(&game->entities, game->enemy_storage[ei].entity);
-                if (ent && hypotf(ent->x - cx, ent->y - cy) < 28.0f) { too_close = true; break; }
-            }
-            if (too_close) continue;
-            (void)spawn_world_branch_at(game, area_id, subarea, max_subarea, loops, cx, cy,
-                (flags[chosen] & NT_CANDIDATE_STYLEB) != 0u, &rng);
-        }
-    }
+    populate_minimum(game, flags, width, area_id, subarea, max_subarea, loops, player, &rng, min_cap,
+        limit, &i, guard);
     /* Pass 3 (Loop only): scrPopulate.gml:288-305 enemy clusters (random(60) < loops -> repeat(3+loops)). */
-    if (loops > 0u && area_id != 102) {
-        size_t ei, snap_count = 0;
-        const char *snap_names[NT_GAME_ENEMY_CAPACITY];
-        float snap_x[NT_GAME_ENEMY_CAPACITY];
-        float snap_y[NT_GAME_ENEMY_CAPACITY];
-        for (ei = 0; ei < NT_GAME_ENEMY_CAPACITY; ++ei) {
-            const NtGameEnemy *e = &game->enemy_storage[ei];
-            const NtEntity *ent;
-            const char *en;
-            if (!game->enemy_used[ei] || !e->active || e->dead || e->is_prop || !e->source) continue;
-            en = e->source->name;
-            if (is_mimic_name(en) || strcmp(en, "MaggotSpawn") == 0 ||
-                (strcmp(en, "Turret") == 0 && e->rage == 2u)) continue;
-            ent = nt_entity_get_const(&game->entities, e->entity);
-            if (!ent) continue;
-            if (strcmp(en, "GoldScorpion") == 0) en = "Scorpion";
-            else if (strcmp(en, "GoldSnowTank") == 0) en = "SnowTank";
-            else if (strcmp(en, "LightningCrystal") == 0) en = "LaserCrystal";
-            else if (strcmp(en, "BuffGator") == 0) en = "Gator";
-            snap_names[snap_count] = en;
-            snap_x[snap_count] = ent->x;
-            snap_y[snap_count] = ent->y;
-            ++snap_count;
-        }
-        for (ei = 0; ei < snap_count; ++ei) {
-            unsigned c;
-            if (nt_rng_bounded(&rng, 60u) >= (uint32_t)loops) continue;
-            for (c = 0; c < 3u + (unsigned)loops; ++c) {
-                (void)nt_game_spawn_enemy(game, snap_names[ei],
-                    snap_x[ei] + (float)((int)nt_rng_bounded(&rng, 9u) - 4),
-                    snap_y[ei] + (float)((int)nt_rng_bounded(&rng, 9u) - 4),
-                    nt_rng_next(&rng));
-            }
-        }
-    }
+    populate_loop_groups(game, area_id, loops, &rng);
     /* ToxicBarrel (sewers), SnowMan (city) and WaterMine (oasis) are placed by
        nt_world_props_populate with the scrPopProps.gml odds, as in the original. */
     /* Bandits camping near chests (scrPopulate.gml:226-237): every chestprop except the
        WeaponChest subclasses, plus RadChest except the maggot one. Not in City+, Mansion, HQ. */
-    if ((area_id < 5 || area_id > 100) && area_id != 103 && area_id != 106) {
-        for (i = 0; i < NT_GAME_PICKUP_CAPACITY; ++i) {
-            const NtGamePickup *chest = &game->pickup_storage[i];
-            if (!game->pickup_used[i] || !chest->active) continue;
-            if (chest->type != NT_PICKUP_WEAPON_CHEST && chest->type != NT_PICKUP_AMMO_CHEST &&
-                chest->type != NT_PICKUP_AMMO_CHEST_MYSTERY && chest->type != NT_PICKUP_HEALTH_CHEST &&
-                chest->type != NT_PICKUP_ROGUE_CHEST && chest->type != NT_PICKUP_GOLD_CHEST) continue;
-            /* 3DS adaptation: keep the start safe zone when a chest lands near spawn. */
-            if (player && hypotf(chest->x - player->x, chest->y - player->y) <= 120.0f) continue;
-            (void)nt_game_spawn_enemy(game, "Bandit", chest->x, chest->y, nt_rng_next(&rng));
-        }
-        for (i = 0; i < NT_GAME_ENEMY_CAPACITY; ++i) {
-            const NtGameEnemy *e = &game->enemy_storage[i];
-            const NtEntity *ent;
-            if (!game->enemy_used[i] || !e->active || e->dead || !e->source ||
-                (strcmp(e->source->name, "RadChest") != 0 &&
-                 strcmp(e->source->name, "RadChestBig") != 0)) continue;
-            ent = nt_entity_get_const(&game->entities, e->entity);
-            if (ent && (!player || hypotf(ent->x - player->x, ent->y - player->y) > 120.0f))
-                (void)nt_game_spawn_enemy(game, "Bandit", ent->x, ent->y, nt_rng_next(&rng));
-        }
-    }
+    populate_chest_guards(game, area_id, player, &rng, &i);
     /* Secret-route 1:1 structures (GenCont/Alarm_2.gml:11-25, scrPopulate.gml:215,245, GenCont/Destroy_0.gml:115):
        - ProtoStatue: X-2 ONLY (in L0 ONLY 3-2 & 5-2; in L1+ 1-2, 3-2, 5-2, 7-2; max crown_visits < 3).
        - PizzaEntrance: 2-1 (1 instance).
        - CarVenus: 3-1 (1 instance).
        - IceFlower: 5-1 when player has Last Wish. */
-    {
-        float sf_x = player ? player->x : 160.0f, sf_y = player ? player->y : 160.0f;
-        float best_d = -1.0f;
-        for (i = 0u; i < limit; ++i) {
-            float px, py, d;
-            if (game->tiles[i] != NT_TILE_FLOOR) continue;
-            px = (float)(i % width) * NT_GAME_TILE_SIZE + 16.0f;
-            py = (float)(i / width) * NT_GAME_TILE_SIZE + 16.0f;
-            d = hypotf(px - game->level_start_x, py - game->level_start_y);
-            /* 130 keeps the ProtoStatue guards (6 px off centre) outside the 115 px start zone. */
-            if (d >= 130.0f && d > best_d && !chest_near(game, px, py, 56.0f)) { best_d = d; sf_x = px; sf_y = py; }
-        }
-        /* GenCont/Alarm_2.gml:11-25: ProtoStatue in X-2 (L0: ONLY 3-2 & 5-2; L1+: 1-2, 3-2, 5-2, 7-2) */
-        if (best_d >= 0.0f && /* never on top of the player */
-            game->crown_visits < 3u && max_subarea >= 3u && subarea == 2u &&
-            ((loops > 0u && (area_id == 1 || area_id == 7)) || area_id == 3 || area_id == 5)) {
-            /* GenCont/Alarm_2.gml:18-25: about two thirds of the way to the furthest floor, not on it.
-               The 0.33 is applied to room coordinates (spawn at 10016), which also pulls the point ~100 px up-left. */
-            const float ox = game->level_start_x - 16.0f, oy = game->level_start_y - 16.0f;
-            float fx = ox, fy = oy, far_d = -1.0f, near_d = -1.0f, tx, ty;
-            for (i = 0u; i < limit; ++i) if (game->tiles[i] == NT_TILE_FLOOR) {
-                const float cx = (float)(i % width) * NT_GAME_TILE_SIZE, cy = (float)(i / width) * NT_GAME_TILE_SIZE;
-                const float d = hypotf(cx - ox, cy - oy);
-                if (d > far_d) { far_d = d; fx = cx; fy = cy; }
-            }
-            tx = ((10016.0f + fx - ox) * 2.0f + 10016.0f) * 0.33f - 10016.0f + ox + (float)nt_rng_bounded(&rng, 129u) - 64.0f;
-            ty = ((10016.0f + fy - oy) * 2.0f + 10016.0f) * 0.33f - 10016.0f + oy + (float)nt_rng_bounded(&rng, 129u) - 64.0f;
-            for (i = 0u; i < limit; ++i) if (game->tiles[i] == NT_TILE_FLOOR) {
-                const float cx = (float)(i % width) * NT_GAME_TILE_SIZE, cy = (float)(i / width) * NT_GAME_TILE_SIZE;
-                const float d = hypotf(cx - tx, cy - ty);
-                if (hypotf(cx + 16.0f - game->level_start_x, cy + 16.0f - game->level_start_y) < 130.0f ||
-                    chest_near(game, cx + 16.0f, cy + 16.0f, 56.0f)) continue;
-                if (near_d < 0.0f || d < near_d) { near_d = d; sf_x = cx + 16.0f; sf_y = cy + 16.0f; }
-            }
-            game->proto_statue_active = 1u;
-            game->proto_statue_x = sf_x;
-            game->proto_statue_y = sf_y;
-            game->proto_statue_max_hp = (int16_t)ceilf(120.0f * (1.0f + (float)loops / 10.0f));
-            game->proto_statue_hp = game->proto_statue_max_hp;
-            clear_walls_box(game, sf_x, sf_y, 32.0f);
-            /* ProtoStatue/Create_0.gml: four Bandits guard it. */
-            for (i = 0u; i < 4u; ++i)
-                (void)nt_game_spawn_enemy(game, "Bandit", sf_x + ((i & 1u) ? 6.0f : -6.0f),
-                    sf_y + ((i & 2u) ? 6.0f : -6.0f), seed ^ (0x57A7u + (uint32_t)i));
-        }
-        if (area_id == 2 && subarea == 1u) {
-            game->pizza_grate_active = 1u;
-            game->pizza_grate_x = sf_x;
-            game->pizza_grate_y = sf_y;
-        }
-        if (area_id == 3 && subarea == 1u) {
-            game->venus_car_active = 1u;
-            game->venus_car_x = sf_x;
-            game->venus_car_y = sf_y;
-        }
-        if (area_id == 5 && subarea == 1u && nt_game_has_mutation(game, NT_MUT_LAST_WISH)) {
-            game->ice_flower_active = 1u;
-            game->ice_flower_x = sf_x;
-            game->ice_flower_y = sf_y;
-        }
-    }
+    place_secret_entrances(game, width, area_id, subarea, max_subarea, loops, seed, player, &rng, limit, &i);
     /* Hito 10 Etapa D+E+F: Natural boss spawns:
        1-3 WantBoss (Big Bandit), 3-3 BecomeScrapBoss (Big Dog), 5-3 LilHunter,
        L1+ 2-1 FrogQueen (Mom), 4-1 HyperCrystal, 6-1 TechnoMancer (3 consoles),
        7-3 Nothing (Throne I), 0-1 L1+ Nothing2 (Throne II). */
-    if (area_id == 1) {
-        /* scrPopulate.gml: every desert level has a WantBoss (CanOasis; 1-3 also Big Bandit, >=10% killed). */
-        game->want_boss_active = 1u;
-        game->want_boss_initial_enemies = (uint16_t)nt_game_live_enemies(game);
-        game->want_boss_count = loops > 0u ? (uint8_t)(loops * 2u > 3u ? 3u : loops * 2u) : 1u;
-        game->want_boss_timer = 120u;
-        game->want_boss_loops = (uint32_t)loops;
-    } else if (area_id == 7 && subarea == 3u) {
-        /* Palace 7-3: Nuclear Throne I at top center of the red carpet! */
-        /* FloorMaker/Step_0: NothingInactive 43 tiles up the hall from the start. */
-        const NtEntity *pl = nt_game_player(game);
-        const float tx = pl ? pl->x : (float)(width / 2u) * (float)NT_GAME_TILE_SIZE;
-        float ty = pl ? pl->y - 1376.0f : 0.0f;
-        if (ty < 3.5f * (float)NT_GAME_TILE_SIZE) ty = 3.5f * (float)NT_GAME_TILE_SIZE;
-        (void)nt_game_spawn_boss(game, NT_BOSS_NOTHING, tx, ty, (uint32_t)loops);
-    } else if ((area_id == 3 && subarea == 3u) || (area_id == 5 && subarea == 3u) ||
-        (loops > 0u && subarea == 1u && (area_id == 2 || area_id == 4 || area_id == 6 || area_id == 104))) {
-        const uint8_t bid = (area_id == 3) ? (uint8_t)NT_BOSS_SCRAP :
-            ((area_id == 5) ? (uint8_t)NT_BOSS_LIL_HUNTER :
-            ((area_id == 2) ? (uint8_t)NT_BOSS_FROG_QUEEN :
-            ((area_id == 4 || area_id == 104) ? (uint8_t)NT_BOSS_HYPER_CRYSTAL : (uint8_t)NT_BOSS_TECHNOMANCER)));
-        const unsigned spawn_n = bid == NT_BOSS_LIL_HUNTER ? 0u :
-            ((bid == NT_BOSS_TECHNOMANCER) ? (2u + (unsigned)loops) : 1u);
-        unsigned sn;
-        if (bid == NT_BOSS_LIL_HUNTER) /* WantLH/Create_0 */
-            game->lil_hunter_wait = (uint16_t)(210.0f / (1.0f + (float)loops * 0.5f));
-        if (bid == NT_BOSS_TECHNOMANCER) {
-            /* scrPopulate.gml: place them more than 120 px apart and 160 from the start, then drop
-               the nearest to the start until 2 + loops remain. */
-            float tx[64], ty[64], td[64];
-            unsigned n = 0u, k, keep;
-            const float sx = player ? player->x : (float)width * NT_GAME_TILE_SIZE * 0.5f;
-            const float sy = player ? player->y : (float)game->map_height * NT_GAME_TILE_SIZE * 0.5f;
-            for (i = 0u; i < limit && n < 64u; ++i) {
-                float px, py, d;
-                if (!(flags[i] & NT_CANDIDATE_ENEMY) || game->tiles[i] != NT_TILE_FLOOR) continue;
-                px = (float)(i % width) * NT_GAME_TILE_SIZE + 16.0f;
-                py = (float)(i / width) * NT_GAME_TILE_SIZE + 16.0f;
-                d = hypotf(px - sx, py - sy);
-                if (d <= 160.0f) continue;
-                for (k = 0u; k < n; ++k)
-                    if (hypotf(px - tx[k], py - ty[k]) <= 120.0f) break;
-                if (k < n) continue;
-                tx[n] = px; ty[n] = py; td[n] = d; ++n;
-            }
-            for (keep = spawn_n; keep > 0u && n > 0u; --keep) {
-                unsigned far = 0u;
-                for (k = 1u; k < n; ++k)
-                    if (td[k] > td[far]) far = k;
-                (void)nt_game_spawn_boss(game, bid, tx[far], ty[far], (uint32_t)loops);
-                --n;
-                tx[far] = tx[n]; ty[far] = ty[n]; td[far] = td[n];
-            }
-        } else
-        for (sn = 0u; sn < spawn_n; ++sn) {
-            float best_d = -1.0f, bx = 0.0f, by = 0.0f;
-            for (i = 0u; i < limit; ++i) {
-                float px, py, d;
-                if (!(flags[i] & NT_CANDIDATE_ENEMY) || game->tiles[i] != NT_TILE_FLOOR) continue;
-                px = (float)(i % width) * NT_GAME_TILE_SIZE + 16.0f;
-                py = (float)(i / width) * NT_GAME_TILE_SIZE + 16.0f;
-                d = player ? hypotf(px - player->x, py - player->y) : 200.0f;
-                if (sn > 0u) d -= (float)sn * 40.0f;
-                if (d > best_d) { best_d = d; bx = px; by = py; }
-            }
-            if (bid == NT_BOSS_SCRAP && player) {
-                /* scrPopulate.gml: the furthest Floor from the start, then the Floor nearest to
-                   75% of that distance along the same direction (not the far corner). */
-                float fx = player->x, fy = player->y, fd = -1.0f, nd = -1.0f, nx = bx, ny = by, wx, wy;
-                for (i = 0u; i < limit; ++i) {
-                    float px, py, d;
-                    if (game->tiles[i] != NT_TILE_FLOOR) continue;
-                    px = (float)(i % width) * NT_GAME_TILE_SIZE + 16.0f;
-                    py = (float)(i / width) * NT_GAME_TILE_SIZE + 16.0f;
-                    d = hypotf(px - player->x, py - player->y);
-                    if (d > fd) { fd = d; fx = px; fy = py; }
-                }
-                wx = player->x + (fx - player->x) * 0.75f;
-                wy = player->y + (fy - player->y) * 0.75f;
-                for (i = 0u; i < limit; ++i) {
-                    float px, py, d;
-                    if (game->tiles[i] != NT_TILE_FLOOR) continue;
-                    px = (float)(i % width) * NT_GAME_TILE_SIZE + 16.0f;
-                    py = (float)(i / width) * NT_GAME_TILE_SIZE + 16.0f;
-                    d = hypotf(px - wx, py - wy);
-                    if (nd < 0.0f || d < nd) { nd = d; nx = px; ny = py; }
-                }
-                if (nd >= 0.0f) { bx = nx; by = ny; best_d = 1.0f; }
-            }
-            if (best_d > 0.0f) {
-                NtHandle bh = nt_game_spawn_boss(game, bid,
-                    bx + (float)sn * 64.0f, by, (uint32_t)loops);
-                if (bh.index != UINT16_MAX) {
-
-                }
-            }
-        }
-    }
+    place_area_boss(game, flags, width, area_id, subarea, loops, player, limit, i);
     /* scrPopulate.gml:273-281: one WantPopo for Rogue plus one per loop. */
     if (area_id != 0 && area_id != 100 && area_id != 107 &&
         !((area_id == 7 || area_id == 106) && subarea >= 3)) {
@@ -1406,9 +1473,14 @@ bool nt_game_spawn_area_population(NtGame *game, const uint8_t *flags,
         area_id != 107 && !((area_id == 7 || area_id == 106) && subarea >= 3)) {
         const uint16_t actual_loops = (uint16_t)(loops - (uint16_t)game->hardmode);
         game->want_van_active = 1u;
-        game->want_van_remaining = (uint8_t)(actual_loops > 4u ? 4u : actual_loops);
+        game->want_van_remaining = (uint8_t)(actual_loops > NT_GAME_VAN_CAPACITY ?
+            NT_GAME_VAN_CAPACITY : actual_loops);
         game->want_van_enemies = (uint16_t)nt_game_live_enemies(game);
-        game->want_van_pct = (uint8_t)(20u + nt_rng_bounded(&rng, 41u)); /* 0.2 + random(0.4) */
+        {
+            unsigned van; /* one moment per van, all counted from the level's own enemies: 20% to 80% killed (wiki) */
+            for (van = 0u; van < game->want_van_remaining; ++van)
+                game->want_van_pct[van] = (uint8_t)(20u + nt_rng_bounded(&rng, 61u));
+        }
         game->want_boss_loops = (uint32_t)loops;
     }
     return true;

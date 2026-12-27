@@ -19,9 +19,9 @@ APP_DESCRIPTION := Nuclear Throne for Nintendo 3DS
 APP_AUTHOR	:=	NessunaFiore
 ICON		:=	meta/icon.png
 BUILD		:=	build
-SOURCES		:=	source source/platform data
+SOURCES		:=	source source/platform data third_party/monocypher third_party/sha256
 DATA		:=
-INCLUDES	:=	include data source/platform
+INCLUDES	:=	include data source/platform third_party/monocypher third_party/sha256
 GRAPHICS	:=	gfx
 ROMFS		:=	romfs
 GFXBUILD	:=	$(ROMFS)/gfx
@@ -146,15 +146,18 @@ ifneq ($(ROMFS),)
 endif
 
 $(BUILD)/main.o: $(NT3DS_SLICE_HEADERS)
-.PHONY: all clean test test-sanitize prepare_assets check_hud_formats
+.PHONY: all clean test test-sanitize prepare_assets check_hud_formats build_id
 
 test:
 	@sh tools/run_host_tests.sh
 
 test-sanitize: test
 
-all: check_hud_formats prepare_assets $(BUILD) $(GFXBUILD) $(ROMFS_T3XFILES) $(T3XHFILES)
+all: check_hud_formats prepare_assets build_id $(BUILD) $(GFXBUILD) $(ROMFS_T3XFILES) $(T3XHFILES)
 	@$(MAKE) --no-print-directory -C $(BUILD) -f ../Makefile IN_BUILD=1
+
+build_id:
+	@$(PYTHON) tools/build_id.py
 
 check_hud_formats:
 	@$(NODE) tools/check_hud_formats.js

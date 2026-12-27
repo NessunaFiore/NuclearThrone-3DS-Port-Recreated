@@ -183,7 +183,7 @@ static void test_raven_and_necromancer(void)
     for (t = 0; t < 100u; ++t) {
         decide(enemy, 100.0f);
         for (i = 0; i < NT_GAME_DECOR_CAPACITY; ++i)
-            assert(!(g_game.decor_storage[i].bullet_hit == 7u &&
+            assert(!(g_game.decor_storage[i].bullet_hit == NT_FX_REVIVE_CIRCLE &&
                 g_game.decor_storage[i].life_frames));
     }
 }
@@ -200,7 +200,7 @@ static void test_barrel_leaves_ground_flames(void)
     barrel = &g_game.enemy_storage[0];
     assert(nt_game_damage_enemy(&g_game, barrel->entity, 999.0f, 0.0f, 0.0f));
     for (i = 0; i < NT_GAME_DECOR_CAPACITY; ++i)
-        if (g_game.decor_storage[i].bullet_hit == 36u && g_game.decor_storage[i].life_frames)
+        if (g_game.decor_storage[i].bullet_hit == NT_FX_GROUND_FLAME && g_game.decor_storage[i].life_frames)
             ++flames;
     assert(flames == 4u);
 }
@@ -271,7 +271,7 @@ static void test_grunt_freeze_gate(void)
         decide(grunt, 100.0f);
         assert(grunt->roll_ticks == 0u);
         for (i = 0; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
-            assert(!(g_game.projectile_used[i] && g_game.projectile_storage[i].hostile == 9u));
+            assert(!(g_game.projectile_used[i] && g_game.projectile_storage[i].hostile == NT_FOE_SHOT_IDPD_BULLET));
     }
 }
 
@@ -367,7 +367,7 @@ static void test_raven_drops_feathers(void)
     raven = spawn_at("Raven", 150.0f);
     assert(nt_game_damage_enemy(&g_game, raven->entity, 999.0f, 0.0f, 0.0f));
     for (i = 0; i < NT_GAME_DECOR_CAPACITY; ++i)
-        if (g_game.decor_storage[i].life_frames && g_game.decor_storage[i].bullet_hit == 40u)
+        if (g_game.decor_storage[i].life_frames && g_game.decor_storage[i].bullet_hit == NT_FX_FEATHER)
             ++feathers;
     assert(feathers >= 6u && feathers <= 10u);
 }
@@ -383,7 +383,7 @@ static void test_shield_dissolves(void)
     shielder->rage = 1u;
     assert(nt_game_damage_enemy(&g_game, shielder->entity, 999.0f, 0.0f, 0.0f));
     for (i = 0; i < NT_GAME_DECOR_CAPACITY; ++i)
-        if (g_game.decor_storage[i].life_frames && g_game.decor_storage[i].bullet_hit == 43u)
+        if (g_game.decor_storage[i].life_frames && g_game.decor_storage[i].bullet_hit == NT_FX_POPO_SHIELD_END)
             ++ends;
     assert(ends == 1u);
 }

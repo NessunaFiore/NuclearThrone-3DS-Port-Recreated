@@ -110,18 +110,14 @@ With a Circle Pad Pro, assign ZR in *Settings → Controls*.
 Everything works from this folder. You need [devkitPro](https://devkitpro.org/) (3DS development), Node.js 20+,
 Python 3 with Pillow (`pip install pillow`), ffmpeg and gcc in `PATH`, and your own legal copy of Nuclear Throne.
 
-v99 extracts more accurately, but some files only exist in the latest version, so extract twice. In Steam the
-version is chosen in: right click the game → *Properties → Betas*.
+Extract from the **latest public version** of the game (in Steam: right click the game → *Properties → Betas* →
+none). One extraction is enough.
 
-1. Choose **`win7_temp_branch`** (v99r2b18), wait for the update, then run:
+1. Extract:
    ```bash
    extract.bat
    ```
-2. Choose the **default public version**, wait for the update, then run:
-   ```bash
-   extract.bat --only-missing
-   ```
-3. Build:
+2. Build:
    ```bash
    make all
    ```
@@ -129,8 +125,9 @@ version is chosen in: right click the game → *Properties → Betas*.
 If Steam is not found automatically, add `--game-path "C:\...\Nuclear Throne"`. A final report of missing
 assets is normal. Do not use `--force`. Delete `nt3ds_runtime.3dsx` before `make all` if you extract again.
 
-**CIA (optional):** put `makerom` and `bannertool` in `tools/cia/`, add your own `meta/banner.wav`
-(3 seconds or less) and run `tools/make_cia.ps1`.
+**CIA (optional):** put `makerom` and `bannertool` in `tools/cia/`, and run
+`tools/make_cia.ps1`. It includes the animated 3D banner and its sound
+(`meta/banner.wav`).
 
 ### Known limitations
 
@@ -186,18 +183,14 @@ Con Circle Pad Pro, asigna ZR en *Ajustes → Controles*.
 Todo funciona desde esta carpeta. Necesitas [devkitPro](https://devkitpro.org/) (desarrollo 3DS), Node.js 20+,
 Python 3 con Pillow (`pip install pillow`), ffmpeg y gcc en el `PATH`, y tu propia copia legal de Nuclear Throne.
 
-La v99 extrae con más precisión, pero algunos archivos solo existen en la última versión, así que se extrae dos
-veces. En Steam la versión se elige en: clic derecho en el juego → *Propiedades → Betas*.
+Extrae desde la **última versión pública** del juego (en Steam: clic derecho en el juego → *Propiedades → Betas* →
+ninguna). Basta con una sola extracción.
 
-1. Elige **`win7_temp_branch`** (v99r2b18), espera la actualización y ejecuta:
+1. Extrae:
    ```bash
    extract.bat
    ```
-2. Elige la **versión pública predeterminada**, espera la actualización y ejecuta:
-   ```bash
-   extract.bat --only-missing
-   ```
-3. Compila:
+2. Compila:
    ```bash
    make all
    ```
@@ -205,8 +198,8 @@ veces. En Steam la versión se elige en: clic derecho en el juego → *Propiedad
 Si no encuentra Steam, añade `--game-path "C:\...\Nuclear Throne"`. Es normal que al final liste recursos que
 faltan. No uses `--force`. Si vuelves a extraer, borra `nt3ds_runtime.3dsx` antes de `make all`.
 
-**CIA (opcional):** pon `makerom` y `bannertool` en `tools/cia/`, añade tu propio `meta/banner.wav` (3 segundos o
-menos) y ejecuta `tools/make_cia.ps1`.
+**CIA (opcional):** pon `makerom` y `bannertool` en `tools/cia/`, y ejecuta `tools/make_cia.ps1`. Incluye el banner
+3D animado y su sonido (`meta/banner.wav`).
 
 ### Limitaciones conocidas
 

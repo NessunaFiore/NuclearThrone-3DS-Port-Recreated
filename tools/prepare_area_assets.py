@@ -99,7 +99,25 @@ def png_frames(sprite_name: str) -> tuple[list[Path], str]:
             png = OUT_SPRITES / f"area_{sprite_name}_{index}_missing.png"
             placeholder(png, index + len(sprite_name))
         paths.append(png)
+    if sprite_name == "sprBigPortrait":
+        paths = frame_portraits(paths)
     return paths, ""
+
+
+def frame_portraits(paths: list[Path]) -> list[Path]:
+    """u101 widened sprBigPortrait to 240 px (the extra 40 on the left): cut wide frames back to 200.
+    Frames that are already 200 px (extracted from v99) are used as they are."""
+    from PIL import Image
+    framed = []
+    for index, png in enumerate(paths):
+        with Image.open(png) as art:
+            extra = art.width - 200
+            if extra > 0:
+                dest = OUT_SPRITES / f"big_portrait_{index}.png"
+                art.crop((extra, 0, art.width, art.height)).save(dest)
+                png = dest
+        framed.append(png)
+    return framed
 
 
 def sprite_origin(sprite_name: str) -> tuple[int, int]:
@@ -1058,7 +1076,7 @@ def main() -> None:
         # Area ambience (objects/BackCont/Alarm_0.gml).
         *[(n, f"spr{n}", f"spr{n}", f"spr{n}") for n in (
             "Wind", "WindNight", "SnowFlake", "RainDrop", "RainSplash", "Drip", "CheeseDrip",
-            "CaveSparkle")],
+            "CaveSparkle", "Breath")],
         *[(f"Debris{n}", f"sprDebris{n}", f"sprDebris{n}", f"sprDebris{n}")
           for n in (*range(0, 8), *range(100, 108))],
     ]
@@ -1356,8 +1374,10 @@ def main() -> None:
         ("DEBRIS100", "sprDebris100"), ("DEBRIS101", "sprDebris101"),
         ("DEBRIS102", "sprDebris102"), ("DEBRIS103", "sprDebris103"),
         ("DEBRIS105", "sprDebris105"), ("DEBRIS106", "sprDebris106"),
+        ("FADE_POPOSLUG", "sprPopoSlugDisappear"),
         ("PICKUP_KEY", "sprEPickup"), ("MAPICON_HEADLESS", "sprMapIconChickenHeadless"),
-        ("MAPICON_HOODED", "sprMapIconRebelBHooded"))]
+        ("MAPICON_HOODED", "sprMapIconRebelBHooded"),
+        ("BLUE_FLAME_OUT", "sprBlueFlameDisappear"), ("FISH_BOOST", "sprFishBoost"))]
     # Bandit/Create_0.gml:34-39: Halloween variant.
     spooky = {"name": "SpookyBandit"}
     for animation, suffix in (("idle", "Idle"), ("walk", "Walk"), ("hurt", "Hurt"), ("dead", "Dead")):
@@ -1374,6 +1394,49 @@ def main() -> None:
         f"#define NT_EXTRA_{label}_FRAME {first}u\n#define NT_EXTRA_{label}_COUNT {count}u\n"
         for label, (first, count) in fx_slots)
     extra_defines += f"#define NT_EXTRA_SPOOKY_BANDIT_INIT {format_enemy_struct_literal(spooky)}\n"
+
+    # IDPD units, their effects and other things that turn up in any area on a loop. One sheet, loaded the
+    # first time it is needed, instead of the whole atlases of the Palace and the HQ.
+    loops_frames: list[Path] = []
+    loops_entries = [pack_enemy_entry(900, n, loops_frames, []) for n in (
+        "Grunt", "Inspector", "Shielder", "EliteGrunt", "EliteInspector", "EliteShielder", "PopoFreak")]
+
+    def pack_loops(sprite_name: str) -> tuple[int, int]:
+        paths, _reason = png_frames(sprite_name)
+        if not paths:
+            raise SystemExit(f"missing loop sprite: {sprite_name}")
+        first = len(loops_frames)
+        for index, src in enumerate(paths):
+            dest = OUT_SPRITES / f"loops_{sprite_name}_{index}.png"
+            if not dest.is_file() or dest.read_bytes() != src.read_bytes():
+                dest.write_bytes(src.read_bytes())
+            loops_frames.append(dest)
+        return first, len(paths)
+
+    for label, sprite in (
+            ("IDPD_PORTAL", "sprIDPDPortalCharge"), ("IDPD_PORTAL_CLOSE", "sprIDPDPortalClose"),
+            ("RAVEN_LIFT", "sprRavenLift"), ("RAVEN_FLY", "sprRavenFly"), ("RAVEN_LAND", "sprRavenLand"),
+            ("TRAP_FIRE", "sprTrapFire"), ("REVIVE_CIRCLE", "sprNecroReviveArea"),
+            ("LIGHTNING", "sprEnemyLightning"), ("EXPLODER", "sprExploderExplo"),
+            ("RED_CAR_THROW", "sprCarThrown"),
+            ("POPO_REVIVE_AREA", "sprPopoReviveArea"), ("POPO_REVIVE", "sprPopoRevive"),
+            ("POPO_PLASMA_HIT", "sprPopoPlasmaImpact"), ("POPO_PLASMA_TRAIL", "sprPopoPlasmaTrail")):
+        first, count = pack_loops(sprite)
+        extra_defines += f"#define NT_LOOPS_{label}_FRAME {first}u\n#define NT_LOOPS_{label}_COUNT {count}u\n"
+    car_values: list[int] = []
+    car_origins: list[int] = []
+    for sprite in ("sprCarIdle", "sprCarHurt", "sprScorchmark"):
+        car_values.extend(pack_loops(sprite))
+        car_origins.extend(sprite_origin(sprite))
+    extra_defines += '#define NT_LOOPS_CAR_INIT {"Car", ' + ", ".join(map(str, car_values + car_origins)) + "}\n"
+    extra_defines += (f"#define NT_LOOPS_ENEMY_COUNT {len(loops_entries)}u\n#define NT_LOOPS_ENEMIES_INIT {{ " +
+                      ", ".join(format_enemy_struct_literal(e) for e in loops_entries) + " }\n")
+    (OUT_GFX / "nt3ds_loops.t3s").write_text(
+        "--atlas -f rgba4444 -z auto\n" +
+        "\n".join(f"nt3ds_area_sprites/{p.name}" for p in loops_frames) + "\n",
+        encoding="utf-8", newline="\n"
+    )
+    atlases.append("nt3ds_loops.t3s")
 
     # Side art keeps 8 bits per channel: its near-black shades change hue in rgba4444.
     side_names = []
@@ -1483,6 +1546,10 @@ def main() -> None:
         ("small_explosion", "sprSmallExplosion", 0),
         ("green_explosion", "sprGreenExplosion", 0),
         ("meat_explosion", "sprMeatExplosion", 0),
+        ("scorchmark", "sprScorchmark", 0),
+        ("melt_splat", "sprMeltSplat", 0),
+        ("melt_splat_big", "sprMeltSplatBig", 0),
+        ("melt_ghost", "sprMeltGhost", 0),
         ("blood_streak", "sprBloodStreak", 0),
         ("laser_start", "sprLaserStart", 0),
         ("laser_end", "sprLaserEnd", 0),
@@ -1558,6 +1625,8 @@ def main() -> None:
         ("skill_icon_hud", "sprSkillIconHUD"),
         ("strong_spirit", "sprStrongSpirit"),
         ("strong_spirit_refill", "sprStrongSpiritRefill"),
+        ("halo", "sprHalo"),
+        ("fire_fly", "sprFireFly"),
         ("hammer_head", "sprHammerHead"),
         ("hammer_head_near", "sprHammerHeadNear"),
         ("gamma_guts", "sprGammaGuts"),
@@ -1580,6 +1649,8 @@ def main() -> None:
     mut_atlas = {}
     for key, spr_name in mut_specs:
         mut_atlas[key] = pack_mut_sprite(spr_name)
+    story = [pack_mut_sprite(f"sprFloor100Story{i}") for i in range(1, 5)] # vault story, 4 frames each
+    mut_atlas["floor_story"] = (story[0][0], sum(count for _, count in story))
     (OUT_GFX / "nt3ds_mutations.t3s").write_text(
         "--atlas -f rgba4444 -z auto\n" +
         "\n".join(f"nt3ds_area_sprites/{p.name}" for p in mut_frames) + "\n",
@@ -1868,6 +1939,7 @@ def main() -> None:
             im.crop((x0, y0, x1, y1)).save(q)
         return origin[0] - x0, origin[1] - y0
 
+    NOTHING_DEATH_LOOP_FRAMES = len(png_frames("sprNothingDeathLoop")[0])
     fx_sheets = {
         "techno": [("Inactive", "sprTechnoMancerInactive", 0), ("Idle", "sprTechnoMancer", 0),
                    ("Activate", "sprTechnoMancerActivate", 0), ("Fire1", "sprTechnoMancerFire1", 0),
@@ -1899,9 +1971,9 @@ def main() -> None:
                 ("SitB1", "sprMutant1BSit", 0), ("GositB1", "sprMutant1BGoSit", 0), ("SitB2", "sprMutant2BSit", 0), ("GositB2", "sprMutant2BGoSit", 0), ("SitB3", "sprMutant3BSit", 0), ("GositB3", "sprMutant3BGoSit", 0), ("SitB4", "sprMutant4BSit", 0), ("GositB4", "sprMutant4BGoSit", 0), ("SitB5", "sprMutant5BSit", 0), ("GositB5", "sprMutant5BGoSit", 0), ("SitB6", "sprMutant6BSit", 0), ("GositB6", "sprMutant6BGoSit", 0), ("SitB7", "sprMutant7BSit", 0), ("GositB7", "sprMutant7BGoSit", 0), ("SitB8", "sprMutant8BSit", 0), ("GositB8", "sprMutant8BGoSit", 0), ("SitB9", "sprMutant9BSit", 0), ("GositB9", "sprMutant9BGoSit", 0), ("SitB10", "sprMutant10BSit", 0), ("GositB10", "sprMutant10BGoSit", 0), ("SitB11", "sprMutant11BSit", 0), ("GositB11", "sprMutant11BGoSit", 0), ("SitB12", "sprMutant12BSit", 0), ("GositB12", "sprMutant12BGoSit", 0), ("Sit1", "sprMutant1Sit", 0), ("Gosit1", "sprMutant1GoSit", 0), ("Sit2", "sprMutant2Sit", 0), ("Gosit2", "sprMutant2GoSit", 0), ("Sit3", "sprMutant3Sit", 0), ("Gosit3", "sprMutant3GoSit", 0), ("Sit4", "sprMutant4Sit", 0), ("Gosit4", "sprMutant4GoSit", 0), ("Sit5", "sprMutant5Sit", 0), ("Gosit5", "sprMutant5GoSit", 0), ("Sit6", "sprMutant6Sit", 0), ("Gosit6", "sprMutant6GoSit", 0), ("Sit7", "sprMutant7Sit", 0), ("Gosit7", "sprMutant7GoSit", 0), ("Sit8", "sprMutant8Sit", 0), ("Gosit8", "sprMutant8GoSit", 0), ("Sit9", "sprMutant9Sit", 0), ("Gosit9", "sprMutant9GoSit", 0), ("Sit10", "sprMutant10Sit", 0), ("Gosit10", "sprMutant10GoSit", 0), ("Sit11", "sprMutant11Sit", 0), ("Gosit11", "sprMutant11GoSit", 0), ("Sit12", "sprMutant12Sit", 0), ("Gosit12", "sprMutant12GoSit", 0), ("Sit14", "sprMutant14Sit", 0), ("Gosit14", "sprMutant14GoSit", 0), ("Sit15", "sprMutant15Sit", 0), ("Gosit15", "sprMutant15GoSit", 0)],
         "activate": [("On", "sprNothingOn", 0),
                      ("Off", "sprNothingOff", 1), ("SwitchOn", "sprNothingSwitchOn", 0), ("Pipes", "sprNothingPipes", 0), ("Charge", "sprNothingBeamParticle", 0), ("Particle", "sprNothingBeamParticle", 0), ("BeamHit", "sprNothingBeamHit", 0),
-                     ("FlameStart", "sprThroneFlameStart", 0),
+                     ("FlameStart", "sprThroneFlameStart", 0), ("FlameEnd", "sprThroneFlameEnd", 0),
                      # Last: its second half goes to the activate2 sheet (main.c draw_bfx).
-                     ("Activate", "sprNothingActivate", 0)],
+                     ("Activate", "sprNothingActivate", 0), ("DeathLoop", "sprNothingDeathLoop", 0)],
     }
     for sheet_name, specs in fx_sheets.items():
         sheet = []
@@ -1916,7 +1988,8 @@ def main() -> None:
         if sheet_name == "appear":
             parts = [("appear", sheet[:14]), ("appear2", sheet[14:])]
         if sheet_name == "activate":  # 20 frames of 256x188 need two sheets
-            parts = [("activate", sheet[:-10]), ("activate2", sheet[-10:])]
+            loop = NOTHING_DEATH_LOOP_FRAMES  # packed after Activate
+            parts = [("activate", sheet[:-10 - loop]), ("activate2", sheet[-10 - loop:])]
         for part_name, frames in parts:
             (OUT_GFX / f"nt3ds_bfx_{part_name}.t3s").write_text(
                 "--atlas -f rgba4444 -z auto\n" +
@@ -2165,6 +2238,10 @@ typedef struct NtWeaponFxAtlas {
     uint16_t small_explosion_frame, small_explosion_count;
     uint16_t green_explosion_frame, green_explosion_count;
     uint16_t meat_explosion_frame, meat_explosion_count;
+    uint16_t scorchmark_frame, scorchmark_count;
+    uint16_t melt_splat_frame, melt_splat_count;
+    uint16_t melt_splat_big_frame, melt_splat_big_count;
+    uint16_t melt_ghost_frame, melt_ghost_count;
     uint16_t blood_streak_frame, blood_streak_count;
     uint16_t laser_start_frame, laser_start_count;
     uint16_t laser_end_frame, laser_end_count;
@@ -2196,6 +2273,8 @@ typedef struct NtMutationAtlas {
     uint16_t skill_icon_hud_frame, skill_icon_hud_count;
     uint16_t strong_spirit_frame, strong_spirit_count;
     uint16_t strong_spirit_refill_frame, strong_spirit_refill_count;
+    uint16_t halo_frame, halo_count;
+    uint16_t fire_fly_frame, fire_fly_count;
     uint16_t hammer_head_frame, hammer_head_count;
     uint16_t hammer_head_near_frame, hammer_head_near_count;
     uint16_t gamma_guts_frame, gamma_guts_count;
@@ -2213,6 +2292,7 @@ typedef struct NtMutationAtlas {
     uint16_t level_ultra_text_frame, level_ultra_text_count;
     uint16_t eg_icon_hud_frame, eg_icon_hud_count;
     uint16_t patience_icon_hud_frame, patience_icon_hud_count;
+    uint16_t floor_story_frame, floor_story_count;
 } NtMutationAtlas;
 typedef struct NtFontGlyph {
     uint16_t code;
@@ -2608,6 +2688,10 @@ const NtBossAtlasEntry *nt_boss_atlas_find(uint8_t boss_id);
         f'{wep_fx["small_explosion"][0]}, {wep_fx["small_explosion"][1]}, '
         f'{wep_fx["green_explosion"][0]}, {wep_fx["green_explosion"][1]}, '
         f'{wep_fx["meat_explosion"][0]}, {wep_fx["meat_explosion"][1]}, '
+        f'{wep_fx["scorchmark"][0]}, {wep_fx["scorchmark"][1]}, '
+        f'{wep_fx["melt_splat"][0]}, {wep_fx["melt_splat"][1]}, '
+        f'{wep_fx["melt_splat_big"][0]}, {wep_fx["melt_splat_big"][1]}, '
+        f'{wep_fx["melt_ghost"][0]}, {wep_fx["melt_ghost"][1]}, '
         f'{wep_fx["blood_streak"][0]}, {wep_fx["blood_streak"][1]}, '
         f'{wep_fx["laser_start"][0]}, {wep_fx["laser_start"][1]}, '
         f'{wep_fx["laser_end"][0]}, {wep_fx["laser_end"][1]}, '
@@ -2620,7 +2704,8 @@ const NtBossAtlasEntry *nt_boss_atlas_find(uint8_t boss_id);
         f'{wep_fx["heavy_shell"][0]}, {wep_fx["heavy_shell"][1]}, '
         f'{wep_fx["popo_explosion"][0]}, {wep_fx["popo_explosion"][1]}}};',
         f'const NtMutationAtlas nt_mutation_atlas = {{"romfs:/gfx/nt3ds_mutations.t3x", '
-        + ", ".join(f'{mut_atlas[k][0]}, {mut_atlas[k][1]}' for k, _ in mut_specs) + "};",
+        + ", ".join(f'{mut_atlas[k][0]}, {mut_atlas[k][1]}' for k, _ in mut_specs)
+        + f", .floor_story_frame = {mut_atlas['floor_story'][0]}, .floor_story_count = {mut_atlas['floor_story'][1]}" + "};",
         'const char *const nt_font_atlas_romfs_path = "romfs:/gfx/nt3ds_font.t3x";',
         "const NtFontGlyph nt_font_glyphs[] = {",
         *[f'    {{{g["code"]}u, {g["frame"]}u, {g["w"]}u, {g["h"]}u, {g["offset"]}, {g["shift"]}u}},'

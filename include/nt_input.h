@@ -18,6 +18,7 @@ typedef struct NtInputIntent {
     float move_x, move_y;
     float aim_degrees;
     bool aim_valid, fire_pressed, fire_held, pickup_pressed;
+    bool aim_manual; /* aimed by hand: stylus or right stick, not just walking */
     bool active_skill_pressed, active_skill_held;
     bool next_area, next_subarea, regenerate, cycle_weapon, quit;
 } NtInputIntent;

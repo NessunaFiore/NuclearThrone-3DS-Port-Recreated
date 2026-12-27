@@ -43,19 +43,31 @@ static void ability_shield(NtAbilityAct *self)
                 ee->vy = -sinf(out_ang) * 4.0f;
             }
         }
+        for (ei = 0; ei < NT_GAME_BOSS_CAPACITY; ++ei) { /* Collision_hitme.gml: it turns them around */
+            NtGameBoss *b = &game->boss_storage[ei];
+            float speed, out;
+            if (b->boss_id == NT_BOSS_VAN || b->boss_id == NT_BOSS_NOTHING || !boss_is_foe(game, ei) ||
+                !boss_point_in_hitbox(b, player->x, player->y, 14.0f)) continue;
+            speed = hypotf(b->vx, b->vy);
+            out = atan2f(b->y - player->y, b->x - player->x);
+            b->vx = cosf(out) * speed;
+            b->vy = sinf(out) * speed;
+        }
         /* Releasing ends the shield, except with Throne Butt: then it runs out and teleports. */
         if ((!game->input.ability_held && !nt_game_has_mutation(game, NT_MUT_THRONE_BUTT)) ||
             ps->shield_time >= 60.0f) {
             /* Crystal Throne Butt (CrystalShield/Other_11.gml:2, Step_2.gml:30,90): teleport toward aim! */
             if (nt_game_has_mutation(game, NT_MUT_THRONE_BUTT)) {
                 const float tr = game->aim_degrees * NT_PI / 180.0f;
-                float dist_try;
-                for (dist_try = 96.0f; dist_try >= 16.0f; dist_try -= 8.0f) {
+                /* To the crosshair when it is aimed by hand, else 96 px ahead. */
+                float dist_try = game->input.aim_distance ? (float)game->input.aim_distance : 96.0f;
+                emit_sfx(game, NT_SND_sndCrystalTB, NT_SFX_PLAY);
+                for (; dist_try >= 16.0f; dist_try -= 8.0f) {
                     const float tx = player->x + cosf(tr) * dist_try;
                     const float ty = player->y - sinf(tr) * dist_try;
                     if (!blocked(game, tx, ty)) {
                         player->x = tx; player->y = ty;
-                        spawn_weapon_fx(game, 19u, tx, ty, 0.0f, 0.0f, 0.0f, 10u);
+                        spawn_weapon_fx(game, NT_FX_DUST, tx, ty, 0.0f, 0.0f, 0.0f, 10u);
                         break;
                     }
                 }
@@ -114,6 +126,18 @@ static void ability_telekinesis(NtAbilityAct *self)
                 if (!blocked(game, pr->x, pr->y + ly)) pr->y += ly;
             }
         }
+        for (k = 0; k < NT_GAME_DECOR_CAPACITY; ++k) { /* ToxicGas is a projectile in GML: pushed away too */
+            NtGameShell *gas = &game->decor_storage[k];
+            float dx, dy, d;
+            if (gas->bullet_hit != NT_FX_TOXIC_GAS || !gas->life_frames || gas->age_frames >= gas->life_frames) continue;
+            dx = gas->x - player->x; dy = gas->y - player->y;
+            d = hypotf(dx, dy);
+            if (d > 0.5f) {
+                const float lx = (dx / d) * str, ly = (dy / d) * str;
+                if (!blocked(game, gas->x + lx, gas->y)) gas->x += lx;
+                if (!blocked(game, gas->x, gas->y + ly)) gas->y += ly;
+            }
+        }
         for (k = 0; k < NT_GAME_ENEMY_CAPACITY; ++k) {
             NtGameEnemy *en = &game->enemy_storage[k];
             NtEntity *ee;
@@ -131,6 +155,12 @@ static void ability_telekinesis(NtAbilityAct *self)
                 if (!blocked(game, ee->x + lx, ee->y)) ee->x += lx;
                 if (!blocked(game, ee->x, ee->y + ly)) ee->y += ly;
             }
+        }
+        for (k = 0; k < NT_GAME_BOSS_CAPACITY; ++k) {
+            NtGameBoss *b = &game->boss_storage[k];
+            const float dx = player->x - b->x, dy = player->y - b->y, d = hypotf(dx, dy);
+            if (boss_is_foe(game, k) && d > 4.0f && fabsf(dx) <= 160.0f && fabsf(dy) <= 120.0f)
+                boss_shift(game, b, (dx / d) * str, (dy / d) * str);
         }
         for (k = 0; k < NT_GAME_PICKUP_CAPACITY; ++k) {
             NtGamePickup *pk;
@@ -206,7 +236,7 @@ static void ability_fish_roll_start(NtAbilityAct *self)
         ps->ability_state = NT_ABILITY_ACTIVE;
         ++ps->ability_uses;
         ++game->events.uniq; /* ROLLS */
-        spawn_weapon_fx(game, 19u, player->x, player->y, 0.0f, 0.0f, 0.0f, 10u);
+        spawn_weapon_fx(game, NT_FX_DUST, player->x, player->y, 0.0f, 0.0f, 0.0f, 10u);
     }
 }
 
@@ -217,20 +247,42 @@ static void ability_fish_roll(NtAbilityAct *self)
     NtPlayerState *ps = self->ps;
     if (ps->roll_ticks > 0u) {
         const bool tb = nt_game_has_mutation(game, NT_MUT_THRONE_BUTT);
-        const float rspd = tb ? 6.5f : 6.0f;
+        /* Player/Step_0.gml: _rollspeed = maxspeed */
+        const float rspd = (ps->max_speed > 0.0f ? ps->max_speed : nt_base_character.max_speed) +
+            (nt_game_has_mutation(game, NT_MUT_EXTRA_FEET) ? 0.5f : 0.0f);
         if (tb) {
             /* Water Boost: rolls while held and can be steered. */
             if (fabsf(game->input.move_x) > 0.1f || fabsf(game->input.move_y) > 0.1f) {
+                /* Player/Step_0.gml: motion_add(dir_move, 4), so it turns instead of snapping round. */
                 const float ml = hypotf(game->input.move_x, game->input.move_y);
-                ps->roll_dir_x = game->input.move_x / ml;
-                ps->roll_dir_y = game->input.move_y / ml;
+                const float rx = ps->roll_dir_x * rspd + game->input.move_x / ml * 4.0f;
+                const float ry = ps->roll_dir_y * rspd + game->input.move_y / ml * 4.0f;
+                const float rl = hypotf(rx, ry);
+                if (rl > 0.01f) { ps->roll_dir_x = rx / rl; ps->roll_dir_y = ry / rl; }
             }
             ps->roll_ticks = game->input.ability_held ? 2u : 1u;
         }
         player->vx = ps->roll_dir_x * rspd;
         player->vy = ps->roll_dir_y * rspd;
-        ps->roll_angle += 40.0f;
-        if (ps->roll_angle >= 360.0f) ps->roll_angle -= 360.0f;
+        if (tb) {
+            /* It swims head first and gets an extra fifth of its speed: x += round(hspeed * 0.2). */
+            const float ex = roundf(player->vx * 0.2f), ey = roundf(player->vy * 0.2f);
+            if (!blocked(game, player->x + ex, player->y)) player->x += ex;
+            if (!blocked(game, player->x, player->y + ey)) player->y += ey;
+            ps->roll_angle = 90.0f + atan2f(player->vy, player->vx) * 180.0f / NT_PI;
+            if (ps->roll_angle < 0.0f) ps->roll_angle += 360.0f;
+            { /* FishBoost: left behind at 1 to 2 px per tick, 5 frames at 0.3 to 0.5 */
+                const float back = atan2f(-player->vy, -player->vx) + rng_range(&game->rng, -15.0f, 15.0f) * NT_PI / 180.0f;
+                const float push = rng_range(&game->rng, 1.0f, 2.0f);
+                spawn_weapon_fx(game, NT_FX_FISH_BOOST, player->x, player->y, cosf(back) * push, sinf(back) * push,
+                    rng_range(&game->rng, 0.0f, 360.0f), (uint16_t)(10u + nt_rng_bounded(&game->rng, 8u)));
+            }
+        } else {
+            ps->roll_angle += 40.0f;
+            if (ps->roll_angle >= 360.0f) ps->roll_angle -= 360.0f;
+            spawn_weapon_fx(game, NT_FX_DUST, player->x + rng_range(&game->rng, -3.0f, 3.0f),
+                player->y + rng_range(&game->rng, 0.0f, 6.0f), 0.0f, 0.0f, 0.0f, 10u);
+        }
         --ps->roll_ticks;
         if (ps->roll_ticks == 0u) {
             ps->roll_angle = 0.0f;
@@ -258,7 +310,7 @@ static void crystal_ability(NtAbilityAct *self)
         ps->ability_state = NT_ABILITY_ACTIVE;
         ++ps->ability_uses;
         nt_game_add_screenshake(game, 5.0f); /* CrystalShield/Create_0.gml */
-        spawn_weapon_fx(game, 19u, player->x, player->y, 0.0f, 0.0f, 0.0f, 10u);
+        spawn_weapon_fx(game, NT_FX_DUST, player->x, player->y, 0.0f, 0.0f, 0.0f, 10u);
     }
 }
 
@@ -296,8 +348,21 @@ static void melting_ability(NtAbilityAct *self)
         for (ei = 0; ei < NT_GAME_ENEMY_CAPACITY; ++ei)
             if (game->enemy_used[ei] && game->enemy_storage[ei].active &&
                 !game->enemy_storage[ei].dead && !game->enemy_storage[ei].is_prop) allowed = true;
+        for (ei = 0; ei < NT_GAME_BOSS_CAPACITY; ++ei)
+            if (boss_is_foe(game, ei)) allowed = true;
         for (ei = 0; ei < NT_GAME_PORTAL_CAPACITY; ++ei)
             if (game->portal_storage[ei].active) allowed = true;
+        for (ei = 0; allowed && ei < NT_GAME_BOSS_CAPACITY; ++ei) { /* the bosses that leave a body behind */
+            NtGameBoss *b = &game->boss_storage[ei];
+            if (!game->boss_used[ei] || !b->active || !b->dead || b->dead_ticks > 60u ||
+                (b->boss_id != NT_BOSS_BANDIT && b->boss_id != NT_BOSS_HYPER_CRYSTAL &&
+                 b->boss_id != NT_BOSS_TECHNOMANCER && b->boss_id != NT_BOSS_VAN)) continue;
+            if (fabsf(b->x - player->x) > 160.0f || fabsf(b->y - player->y) > 120.0f) continue;
+            melting_explode(game, b->x, b->y, true);
+            ++game->events.uniq; /* EXPLODED */
+            b->active = 0u; /* the slot stays taken, like the other bosses that vanish */
+            exploded_any = true;
+        }
         for (ci = 0; allowed && ci < NT_GAME_CORPSE_CAPACITY; ++ci) {
             NtGameCorpse *cp = &game->corpse_storage[ci];
             if (!cp->active || !cp->animation_done) continue;
@@ -324,6 +389,14 @@ static void melting_ability(NtAbilityAct *self)
                 melting_explode(game, ee->x, ee->y,
                     corpse_is_big(en->source ? en->source->name : NULL));
                 (void)nt_game_damage_enemy(game, en->entity, 99.0f, 0.0f, 0.0f);
+                exploded_any = true;
+            }
+            for (ei = 0; ei < NT_GAME_BOSS_CAPACITY; ++ei) {
+                const NtGameBoss *b = &game->boss_storage[ei];
+                if (!boss_is_foe(game, ei) || b->hp > 5 ||
+                    fabsf(b->x - player->x) > 160.0f || fabsf(b->y - player->y) > 120.0f) continue;
+                melting_explode(game, b->x, b->y, boss_size(b->boss_id) >= 2u);
+                if (!b->dead) (void)nt_game_damage_boss(game, ei, 99.0f);
                 exploded_any = true;
             }
         }
@@ -427,6 +500,7 @@ static void chicken_ability(NtAbilityAct *self)
                 pk->weapon_id = cw->id;
                 pk->cursed = game->primary_cursed;
                 pk->active = 1u; pk->visible = 1u; pk->thrown = 1u; pk->thrower = game->partner_in_turn;
+                if (nt_game_has_ultra(game, NT_RACE_CHICKEN, 2u)) pk->return_ticks = 60u;
                 game->reload_frames = 0u;
                 if (game->secondary_weapon_id != 0u) {
                     int next_idx = weapon_index_by_id(game->secondary_weapon_id);
@@ -501,7 +575,7 @@ static void rebel_ability(NtAbilityAct *self)
                         al->gun_angle = game->aim_degrees;
                         al->active = 1u;
                         al->owner = game->partner_in_turn;
-                        spawn_weapon_fx(game, 19u, al->x, al->y, 0.0f, 0.0f, 0.0f, 10u);
+                        spawn_weapon_fx(game, NT_FX_DUST, al->x, al->y, 0.0f, 0.0f, 0.0f, 10u);
                         emit_sfx(game, NT_SND_sndAllySpawn, NT_SFX_PLAY);
                         ps->ability_state = NT_ABILITY_ACTIVE;
                         ps->ability_timer = 10u;
@@ -570,7 +644,7 @@ static void horror_ability(NtAbilityAct *self)
                 pr->angle_degrees = game->aim_degrees;
                 pr->damage = 3.0f;
                 pr->knockback = 2.0f;
-                pr->special_kind = 25u; /* HorrorBullet */
+                pr->special_kind = NT_SHOT_HORROR_BEAM; /* HorrorBullet */
                 pr->lifetime_ticks = 300u; /* HorrorBullet/Create_0.gml: alarm[1] */
             }
         } else {
@@ -634,16 +708,20 @@ static void rogue_ability(NtAbilityAct *self)
             for (si = 0; si < NT_GAME_STRIKE_CAPACITY; ++si) {
                 if (!game->strikes[si].active) {
                     const float rad = cur_aim * NT_PI / 180.0f;
+                    /* scrPowers.gml:352-358: at the mouse, or 64 px ahead with a gamepad. The crosshair moved by
+                       hand is our mouse; with auto-aim it stays at 64. */
+                    const float reach = game->input.aim_distance ? (float)game->input.aim_distance : 64.0f;
                     aim_st = &game->strikes[si];
                     memset(aim_st, 0, sizeof(*aim_st));
-                    aim_st->x = player->x + cosf(rad) * 64.0f; /* scrPowers.gml:367 */
-                    aim_st->y = player->y - sinf(rad) * 64.0f;
+                    aim_st->x = player->x + cosf(rad) * reach;
+                    aim_st->y = player->y - sinf(rad) * reach;
                     aim_st->dir_deg = cur_aim;
                     aim_st->anim_index = 0.0f;
                     aim_st->active = 1u;
                     aim_st->aiming = 1u;
                     aim_st->remaining = 5u; /* PortalStrike/Create_0.gml: ammo = 5 */
                     ps->ability_state = NT_ABILITY_ACTIVE;
+                    emit_sfx(game, NT_SND_sndRogueAim, NT_SFX_PLAY); /* PortalStrike/Create_0.gml */
                     break;
                 }
             }
@@ -652,6 +730,7 @@ static void rogue_ability(NtAbilityAct *self)
             aim_st->dir_deg = cur_aim;
             aim_st->anim_index += 0.4f;
         } else if (ps->rogue_ammo == 0u && !game->debug_run_godmode) {
+            if (game->input.ability_pressed) emit_sfx(game, NT_SND_sndPortalStrikeEmpty, NT_SFX_PLAY);
             ps->ability_state = NT_ABILITY_EMPTY;
         }
     } else if (aim_st) {
@@ -662,6 +741,8 @@ static void rogue_ability(NtAbilityAct *self)
         aim_st->y += sinf(rad) * shift;
         aim_st->aiming = 0u;
         aim_st->timer = 0u;
+        emit_sfx(game, nt_game_has_mutation(game, NT_MUT_THRONE_BUTT) ? NT_SND_sndPortalStrikeFireButt :
+            NT_SND_sndPortalStrikeFire, NT_SFX_PLAY); /* Other_10.gml */
         if (!game->debug_run_godmode && ps->rogue_ammo > 0u) --ps->rogue_ammo;
         ++ps->ability_uses;
         ps->ability_state = (ps->rogue_ammo == 0u && !game->debug_run_godmode) ?

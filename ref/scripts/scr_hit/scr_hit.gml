@@ -1,4 +1,4 @@
-#macro debug_hitid_testing true
+#macro debug_hitid_testing false
 
 /// @function scr_hit
 /// @param instance
@@ -11,7 +11,12 @@ function scr_hit(_instance, _amount, _hitid = HitId.None) {
 			if (_amount != 0 && _adj != 0) _amount = max(1, _amount + _adj)
 			if (scrPlayerProcTakeDamage(_amount)) return false
 			if (is_array(_hitid) || (_hitid >= 0 && _hitid != HitId.Player)) {
-				if (scr_player_is_local(index) && _amount > 0) GameCont.deathcause = _hitid
+				if (scr_player_is_local(index) && _amount > 0) {
+					GameCont.deathcause = _hitid
+				}
+				if (_hitid == HitId.BigBarrel) {
+					scrAchievementUnlock(Achievement.BIG_BARREL)
+				}
 			}
 			drawlowhp = 30
 		}
@@ -21,19 +26,12 @@ function scr_hit(_instance, _amount, _hitid = HitId.None) {
 			hp -= _amount
 		}
 		
+		if (sprite_index != spr_hurt || image_index > image_speed) {
+			snd_play_hit(snd_hurt, 0.2)
+		}
+		
 		sprite_index = spr_hurt
 		image_index = 0
-		
-		snd_play_hit(snd_hurt, 0.2)
-		
-		if (global.__debug_health) {
-			if (is_array(_hitid) || _hitid >= 0) {
-				print(real(id), object_get_name(object_index), $"{hp}/{max_hp}", "was hit by", _amount, "from", scrDeathCauseGetName(_hitid), $"({object_get_name(other.object_index)})")
-			}
-			else {
-				print(real(id), object_get_name(object_index), $"{hp}/{max_hp}", "was hit by", _amount, "from", _hitid, $"({object_get_name(other.object_index)})")
-			}
-		}
 		
 		if (debug_hitid_testing) {
 			if (instance_exists(other) && instance_is(self, Player)) {

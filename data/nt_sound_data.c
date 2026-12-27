@@ -1288,7 +1288,7 @@ static const NtWeaponSound weapon_sounds[] = {
     {31u, NT_SND_sndSwapBow, {NT_SND_sndCrossbow, NT_SND_NONE, NT_SND_NONE}, {NT_SFX_GUN, NT_SFX_PLAY, NT_SFX_PLAY}, 40, 5}, /* wep_toxic_bow */
     {33u, NT_SND_sndSwapShotgun, {NT_SND_sndWaveGun, NT_SND_sndShotgun, NT_SND_NONE}, {NT_SFX_GUN, NT_SFX_PLAY, NT_SFX_PLAY}, 2, 2}, /* wep_wave_gun */
     {35u, NT_SND_sndSwapEnergy, {NT_SND_sndPlasmaBig, NT_SND_NONE, NT_SND_NONE}, {NT_SFX_GUN, NT_SFX_PLAY, NT_SFX_PLAY}, 8, 8}, /* wep_plasma_cannon */
-    {36u, NT_SND_sndSwapHammer, {NT_SND_sndEnergyHammer, NT_SND_NONE, NT_SND_NONE}, {NT_SFX_GUN, NT_SFX_PLAY, NT_SFX_PLAY}, 32, 2}, /* wep_energy_hammer */
+    {36u, NT_SND_sndSwapHammer, {NT_SND_sndEnergyHammerUpg, NT_SND_NONE, NT_SND_NONE}, {NT_SFX_GUN, NT_SFX_PLAY, NT_SFX_PLAY}, 32, 2}, /* wep_energy_hammer */
     {37u, NT_SND_sndSwapMotorized, {NT_SND_sndJackHammer, NT_SND_NONE, NT_SND_NONE}, {NT_SFX_PLAY, NT_SFX_PLAY, NT_SFX_PLAY}, 6, 1}, /* wep_jackhammer */
     {38u, NT_SND_sndSwapExplosive, {NT_SND_sndFlakCannon, NT_SND_NONE, NT_SND_NONE}, {NT_SFX_GUN, NT_SFX_PLAY, NT_SFX_PLAY}, 32, 4}, /* wep_flak_cannon */
     {39u, NT_SND_sndSwapPistol, {NT_SND_sndGoldPistol, NT_SND_NONE, NT_SND_NONE}, {NT_SFX_GUN, NT_SFX_PLAY, NT_SFX_PLAY}, 6, 5}, /* wep_golden_revolver */
@@ -1307,6 +1307,7 @@ static const NtWeaponSound weapon_sounds[] = {
     {53u, NT_SND_sndSwapEnergy, {NT_SND_sndEnergyScrewdriver, NT_SND_NONE, NT_SND_NONE}, {NT_SFX_GUN, NT_SFX_PLAY, NT_SFX_PLAY}, 12, 2}, /* wep_energy_screwdriver */
     {54u, NT_SND_sndSwapExplosive, {NT_SND_sndHyperLauncher, NT_SND_NONE, NT_SND_NONE}, {NT_SFX_GUN, NT_SFX_PLAY, NT_SFX_PLAY}, 20, 4}, /* wep_hyper_launcher */
     {55u, NT_SND_sndSwapEnergy, {NT_SND_sndLaserCannonCharge, NT_SND_NONE, NT_SND_NONE}, {NT_SFX_GUN, NT_SFX_PLAY, NT_SFX_PLAY}, 0, 0}, /* wep_laser_cannon */
+    {56u, NT_SND_sndSwapPistol, {NT_SND_sndPistol, NT_SND_NONE, NT_SND_NONE}, {NT_SFX_GUN, NT_SFX_PLAY, NT_SFX_PLAY}, 6, 5}, /* wep_rusty_revolver */
     {57u, NT_SND_sndSwapEnergy, {NT_SND_sndLightningPistol, NT_SND_NONE, NT_SND_NONE}, {NT_SFX_GUN, NT_SFX_PLAY, NT_SFX_PLAY}, 3, 5}, /* wep_lightning_pistol */
     {58u, NT_SND_sndSwapEnergy, {NT_SND_sndLightningRifle, NT_SND_NONE, NT_SND_NONE}, {NT_SFX_GUN, NT_SFX_PLAY, NT_SFX_PLAY}, 6, 8}, /* wep_lightning_rifle */
     {59u, NT_SND_sndSwapEnergy, {NT_SND_sndLightningShotgun, NT_SND_NONE, NT_SND_NONE}, {NT_SFX_GUN, NT_SFX_PLAY, NT_SFX_PLAY}, 4, 10}, /* wep_lightning_shotgun */
@@ -1367,6 +1368,7 @@ static const NtWeaponSound weapon_sounds[] = {
     {117u, NT_SND_sndSwapPistol, {NT_SND_sndBouncerShotgun, NT_SND_NONE, NT_SND_NONE}, {NT_SFX_GUN, NT_SFX_PLAY, NT_SFX_PLAY}, 7, 7}, /* wep_bouncer_shotgun */
     {118u, NT_SND_sndSwapShotgun, {NT_SND_sndHyperSlugger, NT_SND_NONE, NT_SND_NONE}, {NT_SFX_GUN, NT_SFX_PLAY, NT_SFX_PLAY}, 16, 11}, /* wep_hyper_slugger */
     {119u, NT_SND_sndSwapExplosive, {NT_SND_sndSuperBazooka, NT_SND_NONE, NT_SND_NONE}, {NT_SFX_GUN, NT_SFX_PLAY, NT_SFX_PLAY}, 60, 20}, /* wep_super_bazooka */
+    {120u, NT_SND_sndSwapPistol, {NT_SND_sndFrogPistol, NT_SND_NONE, NT_SND_NONE}, {NT_SFX_GUN, NT_SFX_PLAY, NT_SFX_PLAY}, 4, 4}, /* wep_frog_pistol */
     {121u, NT_SND_sndSwapSword, {NT_SND_sndBlackSword, NT_SND_NONE, NT_SND_NONE}, {NT_SFX_GUN, NT_SFX_PLAY, NT_SFX_PLAY}, 9, 1}, /* wep_black_sword */
     {122u, NT_SND_sndSwapExplosive, {NT_SND_sndNukeFire, NT_SND_NONE, NT_SND_NONE}, {NT_SFX_GUN, NT_SFX_PLAY, NT_SFX_PLAY}, 40, 8}, /* wep_golden_nuke_launcher */
     {123u, NT_SND_sndSwapBow, {NT_SND_sndDiscgun, NT_SND_NONE, NT_SND_NONE}, {NT_SFX_GUN, NT_SFX_PLAY, NT_SFX_PLAY}, 10, 6}, /* wep_golden_disc_gun */
@@ -1473,7 +1475,6 @@ static const NtObjectSound object_sounds[] = {
     {"PopoFreak", NT_SND_sndFreakPopoHurt, NT_SND_sndFreakPopoDead, NT_SND_sndFreakMelee},
     {"ProtoStatue", NT_SND_sndStatueHurt, NT_SND_sndStatueDead, NT_SND_NONE},
     {"RadChest", NT_SND_sndHitMetal, NT_SND_NONE, NT_SND_NONE},
-    {"HostileHorror", NT_SND_sndMutant11Hurt, NT_SND_sndMutant11Dead, NT_SND_NONE},
     {"RadChestBig", NT_SND_sndHitMetal, NT_SND_NONE, NT_SND_NONE},
     {"RadMaggot", NT_SND_sndHitFlesh, NT_SND_sndRadMaggotDie, NT_SND_sndMaggotBite},
     {"RadMaggotChest", NT_SND_sndHitFlesh, NT_SND_NONE, NT_SND_NONE},

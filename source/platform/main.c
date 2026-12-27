@@ -9,6 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "nt_profile.h"
+#include "nt_version.h"
+#include "nt3ds_update.h"
 #include "nt_unlock.h"
 #include "nt_sheet_cache.h"
 #include "nt_achievement_data.h"
@@ -48,6 +50,7 @@
 #include "nt3ds_net.h"
 #include "nt3ds_store.h"
 #include "nt3ds_link.h"
+#include "nt_build_id.h"
 
 enum { MAP_W = 64, MAP_H = 128, MAP_CELLS = MAP_W * MAP_H, TILE_SIZE = 32 };
 enum { MAKER_CAPACITY = 2048, LOADING_FRAMES = 24 }; /* long enough to see the spiral */
@@ -83,6 +86,7 @@ static C2D_SpriteSheet g_char_sheet;
 static C2D_SpriteSheet g_portal_sheet;
 static C2D_SpriteSheet g_weapon_sheet;
 static C2D_SpriteSheet g_mutation_sheet;
+static int g_story_floor[4] = {-1, -1, -1, -1}; /* vault tiles that show the story */
 static C2D_SpriteSheet g_font_sheet;
 static C2D_SpriteSheet g_charselect_sheet;
 static C2D_SpriteSheet g_camp_sheet; /* character select only */
@@ -153,7 +157,6 @@ static void draw_pause_line(float x, float y, const char *line, u32 color);
 static float draw_centered_text(float center_x, float y, const char *text, float max_width, u32 color);
 static NtWorldProp *find_world_prop(const char *name, NtHandle *handle);
 static void draw_loading_spiral(void);
-static bool g_spiral_lite; /* see draw_spiral_layer */
 static void draw_spiral(const NtSpiral *spiral, int area, float ox, float oy, bool character);
 static NtSpiral g_levelup_spiral; /* LevCont/Draw_0.gml: scrDrawSpiral behind both screens */
 static void add_floor_lights(float camera_x, float camera_y);
@@ -189,6 +192,8 @@ static bool menu_input(u32 down, u32 held);
 static int g_bind_id = -1; /* control waiting for its new button */
 static int g_sheet_area = -1; /* area whose atlas g_sheet holds */
 static C2D_SpriteSheet g_secret_sheet; /* secret structures, loaded on their levels */
+static C2D_SpriteSheet g_loops_sheet; /* IDPD units and effects that appear in any area on a loop */
+static bool g_loops_failed;
 static C2D_SpriteSheet g_extra_sheet; /* small shared FX and one-shot enemy animations */
 /* Frame layout of nt3ds_secret.t3x (tools/prepare_area_assets.py). */
 #define SECRET_STATUE_IDLE1 0u
@@ -212,12 +217,22 @@ static uint8_t g_foreign_floor[(MAP_CELLS * 4 + 7) / 8];
 static int g_foreign_area;
 static void draw_menu_splat(float x, float y);
 static void draw_side_art(void);
+static float view_pad(void); /* width of each 4:3 bar on the top screen, 0 when off */
+static void draw_aspect_bars(void);
+static void coop_send_view(void);
 static void blend_additive(void);
 static void blend_normal(void);
-static void draw_beam_glow(C2D_Sprite beam);
+static void draw_beam_glow(const C2D_Sprite *beam, float thickness);
 static void draw_saving_icon(float x, float y, unsigned frame);
 static void draw_ui_scaled(size_t frame, float x, float y, float depth, float scale);
 static bool g_save_notice = true; /* first boot screen */
+static bool g_version_pending; /* the /v1/version request is in flight */
+static char g_version_latest[9]; /* name of a newer published version, "" when there is none */
+static u64 g_version_shown_ms; /* when its notice first appeared */
+static bool g_update_open, g_update_cancelling;
+static unsigned g_update_frames;
+static void render_update_top(void);
+static void render_update_bottom(void);
 static u64 g_saved_ms;
 static volatile bool g_was_suspended;
 static bool death_screen(void);
@@ -229,6 +244,9 @@ static unsigned g_death_ticks; /* logic ticks on the game over screen */
 static unsigned g_death_cursor; /* 0 retry, 1 menu */
 static void draw_boss_intro(void);
 static C2D_SpriteSheet extra_sheet(void);
+static C2D_SpriteSheet loops_sheet(void);
+static void draw_popo_revives(float camera_x, float camera_y);
+static C2D_SpriteSheet area_or_loops(unsigned *frame, unsigned *count, unsigned loops_frame, unsigned loops_count);
 static void stop_boss_intro(void);
 static void draw_title_top(void);
 static C2D_SpriteSheet g_ui_sheet; /* big font, logo glow and pause icons */
@@ -244,7 +262,8 @@ static C2D_SpriteSheet g_ui_sheet; /* big font, logo glow and pause icons */
 #define BIG_DARK C2D_Color32(75, 75, 75, 255)
 static void draw_big_text(float center_x, float center_y, const char *text, u32 color);
 static void draw_ui_sprite(size_t frame, float x, float y, float depth, float alpha);
-static void collect_glow(NtGameDrawKind kind, float x, float y);
+static void collect_glow(NtGameDrawKind kind, const char *name, float x, float y);
+static bool draw_sprite_glowing(const C2D_Sprite *sprite);
 static void draw_glows(void);
 static void draw_clock(void);
 static void render_pause_corners(void);
@@ -267,6 +286,9 @@ static void draw_wall_outline_cropped(unsigned frame_idx, NtWallOutlineRect rc, 
 static void draw_game_entity_real(void *user, NtGameDrawKind kind, const char *name,
     NtGameDrawState state, float x, float y, float angle, float image_index);
 static uint32_t area_shadow_color(int area);
+#define SHADOW_DEPTH 0.5f
+static void shadows_begin(void);
+static void shadows_end(void);
 static void draw_wall_shadows(const NtWorldTiles *wt, const NtAreaAtlas *atlas, float scale,
     float camera_x, float camera_y, float view_w, int area);
 static C2D_SpriteSheet g_sheet_override; /* campfire draws with its own atlas */
@@ -379,8 +401,10 @@ static int16_t g_coop_aim_x, g_coop_aim_y;
 static u64 g_coop_aim_ms;
 static bool g_coop_locked;          /* this player pressed A: the mutant is fixed until the other one fixes theirs */
 static bool g_coop_partner_locked, g_coop_scan_due;
+static bool g_coop_connecting, g_coop_scanning; /* online: waiting for the link's thread */
 static uint8_t g_coop_partner_race, g_coop_partner_skin; /* what the other player is looking at (or fixed) */
 static uint8_t g_coop_partner_color; /* the other player's NT_SETTING_COOP_COLOR */
+static uint8_t g_coop_host_aspect = 0xFFu; /* guest: the host's NT_SETTING_ASPECT, 0xFF until it arrives */
 static NtTutorial g_tutorial;
 static void draw_tutorial(void);
 static void tutorial_room(void);
@@ -390,6 +414,7 @@ static int g_portrait_skin_override = -1;
 static uint8_t g_coop_locked_race; /* the mutant the other player already holds: this one cannot take it */
 static NtUdsRoom g_coop_rooms[NT_UDS_MAX_ROOMS];
 static bool g_coop_online;      /* CO-OP -> ONLINE: the same co-op over the internet relay (hito 14) */
+static bool g_coop_private;     /* online room left out of the list: joined by its code */
 static size_t g_coop_room_count;
 static bool g_coop_link;        /* a co-op run is on the wire */
 static uint8_t g_coop_role;     /* NT_COOP_ROLE_HOST or NT_COOP_ROLE_GUEST */
@@ -437,7 +462,9 @@ static void replay_selftest_start(void)
 static bool g_pause_settings;  /* pause: sliders instead of the four corners */
 static unsigned g_pause_corner; /* 0 menu, 1 settings, 2 retry, 3 resume */
 static unsigned g_glow_count;
-static struct { float x, y, radius; u32 rgb; } g_glows[64];
+#define GLOW_CAPACITY 128u
+static C2D_Sprite g_glows[GLOW_CAPACITY];
+static float g_glow_capture; /* scale of the glow of the entity being drawn, 0 = it does not glow */
 static void render_title_bottom(void);
 static void update_title(void);
 static bool title_menu_active(void);
@@ -453,6 +480,7 @@ static NtBossIntro g_intro;
 static C2D_SpriteSheet g_intro_sheet; /* only while a boss is presented */
 static uint32_t g_intro_seen[NT_GAME_BOSS_CAPACITY];
 static NtWeather g_weather;
+static bool g_breath_face_left[NT_MAX_PLAYERS]; /* which way each player was last drawn */
 static u64 g_weather_ms;
 static bool g_pause_controls; /* top screen shows the controls list */
 static unsigned g_debug_enemy_cursor;
@@ -764,6 +792,7 @@ static void draw_campfire_view(bool bottom)
             add_actor(actors, &count, g_camp_sheet, tv->idle_frame,
                 g_camp.tv_x - left, g_camp.tv_y - top, 0.5f, 0.5f);
     }
+    shadows_begin();
     if (area && g_camp_tiles_ready && g_camp_area_sheet) { /* scrShadows: the walls' own shape */
         g_sheet_override = g_camp_area_sheet;
         draw_wall_shadows(&g_camp_tiles, area, 1.0f, left, top, bottom ? 320.0f : 400.0f, 0);
@@ -783,10 +812,11 @@ static void draw_campfire_view(bool bottom)
             if (!sh.image.subtex) break;
             C2D_SpriteSetCenter(&sh, 0.5f, 0.5f);
             C2D_SpriteSetPos(&sh, floorf(sx - left), floorf(sy - top));
-            C2D_SpriteSetDepth(&sh, 0.12f);
+            C2D_SpriteSetDepth(&sh, SHADOW_DEPTH);
             C2D_DrawSpriteTinted(&sh, &tint);
         }
     }
+    shadows_end();
     for (i = 0u; i < count; ++i)
         draw_camp_frame(actors[i].sheet, actors[i].frame, actors[i].x, actors[i].y, 0.15f,
             actors[i].center_x, actors[i].center_y, 1.0f);
@@ -805,12 +835,32 @@ static void draw_campfire_view(bool bottom)
 
 /* The rest of this unit, by domain. */
 #include "app/char_select.inc"
+#include "app/level_load.inc"
+#include "app/draw_basic.inc"
+#include "app/credits.inc"
+#include "app/draw_places.inc"
+#include "app/pickup_cards.inc"
 #include "app/gallery.inc"
 #include "app/draw_entity.inc"
 #include "app/render_world.inc"
 #include "app/menus_save.inc"
+#include "app/stats_screen.inc"
+#include "app/ranking_screen.inc"
+#include "app/mode_menu.inc"
 #include "app/coop_lobby.inc"
-#include "app/screens.inc"
+#include "app/weather.inc"
+#include "app/boss_intro.inc"
+#include "app/spiral.inc"
+#include "app/ui_text.inc"
+#include "app/glow.inc"
+#include "app/title.inc"
+#include "app/loading.inc"
+#include "app/coop_session.inc"
+#include "app/mutation_select.inc"
+#include "app/pause.inc"
+#include "app/options.inc"
+#include "app/death.inc"
+#include "app/update_screen.inc"
 #include "app/tutorial.inc"
 #include "app/hud.inc"
 #include "app/frame.inc"

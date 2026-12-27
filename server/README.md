@@ -10,4 +10,4 @@ Rutas (todas JSON):
 - `GET  /v1/daily`  → `{seed, period, next_in}`
 - `GET  /v1/weekly` → `{seed, period, week, time_left, char, bskin, crown, wep}`
 - `GET  /v1/board?kind=daily|weekly&period=cur|prev&offset=0&limit=10&uid=<16 hex>` → lista por kills y tu puesto
-- `POST /v1/submit` → `{kind, period, uid, name, race, skin, area, subarea, loops, kills}`
+- `POST /v1/submit` → `{kind, period, uid, name, race, skin, area, subarea, loops, kills}` y, opcionales (solo para Discord, no se guardan), `weps`, `muts`, `crown` y `time` en segundos

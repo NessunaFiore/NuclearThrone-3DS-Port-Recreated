@@ -2,9 +2,9 @@
   "$GMSprite": "v2",
   "%Name": "sprStrongSpirit",
   "bboxMode": 0,
-  "bbox_bottom": 19,
+  "bbox_bottom": 29,
   "bbox_left": 0,
-  "bbox_right": 26,
+  "bbox_right": 47,
   "bbox_top": 0,
   "collisionKind": 1,
   "collisionTolerance": 0,
@@ -366,7 +366,7 @@
     ],
     "visibleRange": null,
     "volume": 1,
-    "xorigin": 16,
+    "xorigin": 24,
     "yorigin": 26
   },
   "swatchColours": null,
@@ -377,5 +377,5 @@
   },
   "type": 0,
   "VTile": false,
-  "width": 32
+  "width": 48
 }

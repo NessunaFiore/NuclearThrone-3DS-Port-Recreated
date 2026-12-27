@@ -146,7 +146,7 @@ static bool ai_revive_nearest(NtGame *game, const NtEntity *entity, NtGameEnemy 
     memset(circle, 0, sizeof(*circle));
     circle->x = best->x; circle->y = best->y;
     circle->life_frames = 30u; /* ReviveCircle/Create_0.gml:1 */
-    circle->bullet_hit = 7u;
+    circle->bullet_hit = NT_FX_REVIVE_CIRCLE;
     enemy->gun_angle = atan2f(-(best->y - entity->y), best->x - entity->x) *
         180.0f / NT_PI;
     return true;
@@ -195,7 +195,7 @@ static void spawn_toxic_gas(NtGame *game, float x, float y, unsigned count)
         gas->vx = cosf(a) * s; gas->vy = -sinf(a) * s;
         gas->rotation = rng_range(&game->rng, 0.0f, 360.0f);
         gas->life_frames = 75u;
-        gas->bullet_hit = 10u; /* ToxicGas */
+        gas->bullet_hit = NT_FX_TOXIC_GAS; /* ToxicGas */
     }
 }
 
@@ -204,7 +204,7 @@ static unsigned ai_live_nades(const NtGame *game)
     unsigned n = 0u;
     size_t i;
     for (i = 0; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
-        if (game->projectile_used[i] && game->projectile_storage[i].hostile == 19u) ++n;
+        if (game->projectile_used[i] && game->projectile_storage[i].hostile == NT_FOE_SHOT_POPO_GRENADE) ++n;
     return n;
 }
 
@@ -214,7 +214,7 @@ static void ai_popo_nade(NtGame *game, const NtEntity *entity, NtGameEnemy *enem
         enemy->target_x - entity->x) * 180.0f / NT_PI;
     --enemy->grenades;
     (void)spawn_enemy_projectile(game, entity->x, entity->y,
-        enemy->gun_angle + rng_range(&game->rng, -10.0f, 10.0f), 10.0f, 0.0f, 0.0f, 19u);
+        enemy->gun_angle + rng_range(&game->rng, -10.0f, 10.0f), 10.0f, 0.0f, 0.0f, NT_FOE_SHOT_POPO_GRENADE);
 }
 
 /* Grunt/Inspector grenade test: toward the last place the target was seen. */
@@ -236,6 +236,441 @@ static void ai_shield(NtGameEnemy *enemy, uint16_t ticks)
     enemy->alarm_ticks = ticks;
 }
 
+static void alarm_ratking(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, bool visible, float distance,
+    float target_angle)
+{
+    enemy->alarm_ticks = ai_ticks(game, 30.0f, 10.0f);
+    enemy->walk_ticks = ai_ticks(game, 10.0f, 10.0f);
+    if (visible && !enemy->ammo && ai_chance(game, 1u, 3u)) {
+        enemy->ammo = (uint16_t)(3u + nt_rng_bounded(&game->rng, 3u));
+        enemy->fire_ticks = 1u;
+        enemy->alarm2_ticks = 1u;
+        enemy->gun_angle = target_angle;
+        enemy->alarm_ticks = ai_ticks(game, 30.0f, 5.0f);
+        enemy->walk_ticks = ai_ticks(game, 40.0f, 10.0f);
+    }
+    enemy->wander_angle = target_angle + 180.0f + rng_range(&game->rng, -40.0f, 40.0f);
+    ai_set_motion(entity, enemy->wander_angle, 0.4f);
+    if (distance < 64.0f) {
+        enemy->walk_ticks = ai_ticks(game, 40.0f, 10.0f);
+        enemy->wander_angle = target_angle + 180.0f +
+            rng_range(&game->rng, -10.0f, 10.0f) +
+            (ai_chance(game, 2u, 3u) ? 180.0f : 0.0f);
+    }
+}
+
+static void alarm_salamander(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, bool visible,
+    float target_angle)
+{
+    const bool aimed = visible && ai_chance(game, 1u, 2u);
+    enemy->alarm_ticks = ai_ticks(game, 10.0f, 10.0f);
+    enemy->walk_ticks = 0u;
+    if (aimed || ai_chance(game, 1u, 20u)) {
+        enemy->ammo = 45u;
+        enemy->fire_ticks = 1u;
+        enemy->alarm2_ticks = 5u;
+        enemy->gun_angle = aimed ? target_angle + rng_range(&game->rng, -20.0f, 20.0f) :
+            rng_range(&game->rng, 0.0f, 360.0f);
+    } else {
+        ai_walk(game, entity, enemy,
+            target_angle + rng_range(&game->rng, -50.0f, 50.0f), 40.0f, 10.0f);
+        enemy->alarm_ticks = (uint16_t)(enemy->alarm_ticks + 40u);
+    }
+}
+
+static void alarm_wolf(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, bool visible, float target_angle)
+{
+    enemy->alarm_ticks = ai_ticks(game, 30.0f, 20.0f);
+    enemy->walk_ticks = enemy->alarm_ticks;
+    if (visible) {
+        if (ai_chance(game, 1u, 2u)) {
+            enemy->wander_angle = enemy->gun_angle = target_angle;
+            enemy->fire_ticks = 12u; /* sprWolfFire roll */
+            enemy->alarm2_ticks = 10u;
+            enemy->image_index = 0.0f;
+            enemy->alarm_ticks = 30u;
+        } else {
+            enemy->wander_angle = target_angle + rng_range(&game->rng, -15.0f, 15.0f);
+            if (ai_chance(game, 1u, 4u)) {
+                entity->vx = entity->vy = 0.0f;
+                enemy->walk_ticks = 0u;
+            }
+        }
+    } else {
+        if (ai_chance(game, 1u, 3u)) {
+            entity->vx = entity->vy = 0.0f;
+            enemy->walk_ticks = 0u;
+        }
+        ai_motion_add(entity, rng_range(&game->rng, 0.0f, 360.0f), 2.0f);
+        ai_motion_add(entity, target_angle, 1.5f);
+    }
+}
+
+static void alarm_super_frog(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, bool visible,
+    float target_angle)
+{
+    enemy->alarm_ticks = ai_ticks(game, 30.0f, 20.0f);
+    if (visible) {
+        enemy->wander_angle = target_angle + rng_range(&game->rng, -10.0f, 10.0f);
+        ai_set_motion(entity, enemy->wander_angle, 2.5f);
+    } else {
+        ai_motion_add(entity, rng_range(&game->rng, 0.0f, 360.0f), 0.5f);
+    }
+}
+
+/* BuffGator/Alarm_1.gml: half the time it sees you within 160 it shoots, from any distance. */
+static void alarm_buff_gator(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, bool in_sight,
+    float target_angle)
+{
+    enemy->alarm_ticks = ai_ticks(game, 10.0f, 10.0f);
+    if (in_sight && ai_chance(game, 1u, 2u)) {
+        enemy->gun_angle = target_angle;
+        enemy->fire_ticks = 1u;
+        enemy->ammo = 1u;
+        enemy->alarm2_ticks = 10u;
+        enemy->alarm_ticks = (uint16_t)(40u + nt_rng_bounded(&game->rng, 6u));
+        enemy->walk_ticks = 0u;
+    } else if (ai_chance(game, 1u, 3u)) {
+        enemy->gun_angle = target_angle;
+        ai_walk(game, entity, enemy, rng_range(&game->rng, 0.0f, 360.0f), 40.0f, 10.0f);
+    }
+}
+
+static void alarm_gator(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, bool visible, float distance,
+    float target_angle, const char *name)
+{
+    if (name[0] == 'B') {
+        alarm_buff_gator(game, entity, enemy, visible && distance < 160.0f, target_angle);
+        return;
+    }
+    enemy->alarm_ticks = ai_ticks(game, 20.0f, 10.0f);
+    if (visible) {
+        enemy->gun_angle = target_angle;
+        if (distance > 48.0f && distance < 128.0f) {
+            if (ai_chance(game, 1u, 3u)) {
+                enemy->fire_ticks = 1u;
+                enemy->ammo = 1u;
+                enemy->alarm2_ticks = 10u;
+            } else {
+                ai_walk(game, entity, enemy,
+                    target_angle + rng_range(&game->rng, -90.0f, 90.0f), 10.0f, 10.0f);
+            }
+        } else {
+            ai_walk(game, entity, enemy,
+                target_angle + 180.0f + rng_range(&game->rng, -10.0f, 10.0f), 40.0f, 10.0f);
+        }
+    } else if (ai_chance(game, 1u, 4u)) {
+        ai_stroll(game, entity, enemy, 20.0f, 10.0f, 30.0f);
+    }
+}
+
+static void alarm_molefish(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, bool visible, float distance,
+    float target_angle)
+{
+    enemy->alarm_ticks = ai_ticks(game, 15.0f, 10.0f);
+    if (visible) {
+        enemy->gun_angle = target_angle;
+        if (distance <= 96.0f) {
+            ai_walk(game, entity, enemy,
+                target_angle + 180.0f + rng_range(&game->rng, -10.0f, 10.0f), 20.0f, 10.0f);
+        } else if (ai_chance(game, 1u, 4u)) {
+            (void)spawn_enemy_projectile(game, entity->x, entity->y,
+                target_angle + rng_range(&game->rng, -2.0f, 2.0f), 4.0f, 3.0f, 3.0f, NT_FOE_SHOT_BULLET1);
+            enemy->alarm_ticks = ai_ticks(game, 20.0f, 5.0f);
+        } else {
+            ai_walk(game, entity, enemy, target_angle +
+                (ai_chance(game, 1u, 2u) ? 1.0f : -1.0f) *
+                rng_range(&game->rng, 45.0f, 135.0f), 10.0f, 10.0f);
+        }
+    } else if (ai_chance(game, 1u, 4u)) {
+        ai_stroll(game, entity, enemy, 20.0f, 5.0f, 0.0f);
+    }
+}
+
+static void alarm_molesarge(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, bool visible,
+    float distance, float target_angle)
+{
+    enemy->alarm_ticks = ai_ticks(game, 15.0f, 10.0f);
+    if (visible) {
+        enemy->gun_angle = target_angle;
+        if (distance >= 120.0f) {
+            ai_walk(game, entity, enemy,
+                target_angle + rng_range(&game->rng, -10.0f, 10.0f), 30.0f, 10.0f);
+        } else if (ai_chance(game, 1u, 3u)) {
+            static const float spread[5] = { 0.0f, -15.0f, 15.0f, -30.0f, 30.0f };
+            const float base = target_angle + rng_range(&game->rng, -10.0f, 10.0f);
+            unsigned i;
+            for (i = 0; i < 5u; ++i)
+                (void)spawn_enemy_projectile(game, entity->x, entity->y,
+                    base + spread[i], rng_range(&game->rng, 10.0f, 12.0f),
+                    1.0f, 3.0f, NT_FOE_SHOT_BULLET3);
+            enemy->gun_angle = base;
+            ai_motion_add(entity, base + 180.0f, 3.0f);
+            enemy->alarm_ticks = ai_ticks(game, 30.0f, 5.0f);
+        } else {
+            ai_walk(game, entity, enemy, target_angle +
+                (ai_chance(game, 1u, 2u) ? 1.0f : -1.0f) *
+                rng_range(&game->rng, 45.0f, 135.0f), 10.0f, 10.0f);
+        }
+    } else if (ai_chance(game, 1u, 4u)) {
+        ai_stroll(game, entity, enemy, 20.0f, 5.0f, 0.0f);
+    }
+}
+
+static void alarm_jungle_bandit(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, bool visible,
+    float distance, float target_angle)
+{
+    enemy->alarm_ticks = ai_ticks(game, 10.0f, 5.0f);
+    if (visible) {
+        enemy->gun_angle = target_angle;
+        if (distance <= 48.0f) {
+            ai_walk(game, entity, enemy,
+                target_angle + 180.0f + rng_range(&game->rng, -10.0f, 10.0f), 40.0f, 10.0f);
+        } else if (ai_chance(game, 1u, 2u) && distance <= 96.0f) {
+            enemy->ammo = 6u;
+            enemy->fire_ticks = 1u;
+            enemy->alarm2_ticks = 1u;
+            enemy->alarm_ticks = ai_ticks(game, 20.0f, 5.0f);
+        } else {
+            ai_walk(game, entity, enemy,
+                target_angle + rng_range(&game->rng, -90.0f, 90.0f), 10.0f, 10.0f);
+        }
+    } else if (ai_chance(game, 1u, 4u)) {
+        ai_stroll(game, entity, enemy, 20.0f, 10.0f, 30.0f);
+    }
+}
+
+static void alarm_jock(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, bool visible, float distance,
+    float target_angle)
+{
+    enemy->alarm_ticks = ai_ticks(game, 20.0f, 10.0f);
+    enemy->fire_ticks = 0u;
+    if (visible) {
+        enemy->gun_angle = target_angle;
+        if (distance <= 96.0f) {
+            ai_walk(game, entity, enemy,
+                target_angle + rng_range(&game->rng, -5.0f, 5.0f), 40.0f, 10.0f);
+        } else if (enemy->ammo &&
+            ai_chance(game, 1u, enemy->ammo < 8u ? 8u - enemy->ammo : 1u)) {
+            --enemy->ammo;
+            enemy->fire_ticks = 1u;
+            enemy->image_index = 0.0f;
+            enemy->alarm_ticks = 8u;
+            (void)spawn_enemy_projectile(game, entity->x, entity->y,
+                target_angle + rng_range(&game->rng, -5.0f, 5.0f),
+                2.0f, 4.0f, 4.0f, NT_FOE_SHOT_JOCK_ROCKET);
+        } else if (ai_chance(game, 2u, 3u)) {
+            ai_walk(game, entity, enemy,
+                target_angle + rng_range(&game->rng, -40.0f, 40.0f), 10.0f, 10.0f);
+        }
+    } else if (ai_chance(game, 1u, 4u)) {
+        ai_stroll(game, entity, enemy, 20.0f, 10.0f, 30.0f);
+    }
+}
+
+static bool alarm_grunt(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, const NtEntity *player,
+    bool visible, float distance, float target_angle)
+{
+    const unsigned cooling = game->reload_frames ? 0u : 3u; /* target.can_shoot * 3 */
+    enemy->alarm_ticks = ai_ticks(game, 15.0f, 20.0f);
+    if (enemy->roll_ticks) return true;
+    if (rng_range(&game->rng, 0.0f, (float)entity->hp / 2.0f + 2.0f + (float)cooling) < 1.0f &&
+        enemy->freeze > 40u) {
+        enemy->wander_angle = target_angle + (distance > 150.0f ?
+            rng_range(&game->rng, -30.0f, 30.0f) :
+            (ai_chance(game, 1u, 2u) ? 1.0f : -1.0f) * rng_range(&game->rng, 70.0f, 130.0f));
+        enemy->roll_ticks = 18u;
+        enemy->body_angle = 0.0f;
+    } else if (visible) {
+        enemy->gun_angle = target_angle;
+        if (ai_chance(game, 1u, 2u) && enemy->freeze > 40u) {
+            (void)spawn_enemy_projectile(game, entity->x, entity->y,
+                target_angle + rng_range(&game->rng, -3.0f, 3.0f), 8.0f, 3.0f, 3.0f, NT_FOE_SHOT_IDPD_BULLET);
+            enemy->alarm_ticks = ai_ticks(game, 3.0f, 2.0f);
+        } else {
+            ai_walk(game, entity, enemy, target_angle + (distance > 48.0f ? 0.0f : 180.0f) +
+                rng_range(&game->rng, -25.0f, 25.0f), 10.0f, 10.0f);
+            if (enemy->freeze < 40u)
+                enemy->alarm_ticks = (uint16_t)(enemy->alarm_ticks + ai_ticks(game, 0.0f, 30.0f));
+        }
+    } else if (ai_chance(game, 1u, 4u)) {
+        enemy->wander_angle = enemy->gun_angle = rng_range(&game->rng, 0.0f, 360.0f);
+        ai_motion_add(entity, enemy->wander_angle, 0.4f);
+        enemy->walk_ticks = ai_ticks(game, 20.0f, 10.0f);
+    } else if (ai_popo_wants_nade(game, entity, enemy, player)) {
+        ai_popo_nade(game, entity, enemy);
+    }
+    return false;
+}
+
+static void alarm_inspector(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, const NtEntity *player,
+    bool visible, float distance, float target_angle)
+{
+    enemy->alarm_ticks = ai_ticks(game, 20.0f, 20.0f);
+    enemy->aiming = 0u;
+    if (ai_chance(game, 1u, 3u) && enemy->freeze > 40u) {
+        enemy->aiming = 1u; /* control */
+    } else if (visible) {
+        enemy->gun_angle = target_angle;
+        if (ai_chance(game, 1u, 2u) && enemy->freeze > 40u) {
+            (void)spawn_enemy_projectile(game, entity->x, entity->y,
+                target_angle + rng_range(&game->rng, -6.0f, 6.0f), 16.0f, 5.0f, 4.0f, NT_FOE_SHOT_POPO_SLUG);
+            enemy->alarm_ticks = ai_ticks(game, 20.0f, 10.0f);
+        } else {
+            ai_walk(game, entity, enemy, target_angle + (distance > 48.0f ? 0.0f : 180.0f) +
+                rng_range(&game->rng, -25.0f, 25.0f), 10.0f, 10.0f);
+            if (enemy->freeze < 40u)
+                enemy->alarm_ticks = (uint16_t)(enemy->alarm_ticks + ai_ticks(game, 0.0f, 30.0f));
+        }
+    } else if (ai_chance(game, 1u, 4u)) {
+        enemy->wander_angle = enemy->gun_angle = rng_range(&game->rng, 0.0f, 360.0f);
+        ai_motion_add(entity, enemy->wander_angle, 0.4f);
+        enemy->walk_ticks = ai_ticks(game, 20.0f, 10.0f);
+    } else if (ai_popo_wants_nade(game, entity, enemy, player)) {
+        ai_popo_nade(game, entity, enemy);
+    }
+}
+
+static void alarm_elite_inspector(NtGame *game, NtEntity *entity, NtGameEnemy *enemy,
+    const NtEntity *player, bool visible, float distance, float target_angle)
+{
+    enemy->alarm_ticks = ai_ticks(game, 20.0f, 10.0f);
+    if (enemy->aiming && ai_chance(game, 1u, 2u)) enemy->aiming = 0u;
+    if (ai_chance(game, 1u, 2u) && enemy->freeze > 40u) {
+        enemy->aiming = 1u;
+        enemy->alarm_ticks = (uint16_t)(enemy->alarm_ticks + 10u);
+    }
+    if (visible) {
+        enemy->gun_angle = target_angle;
+        if (ai_chance(game, 2u, 3u) && enemy->freeze > 40u && distance < 64.0f) {
+            enemy->fire_ticks = 1u;
+            enemy->alarm2_ticks = 5u;
+            enemy->alarm_ticks = (uint16_t)(enemy->alarm_ticks + 5u);
+            enemy->walk_ticks = 0u;
+        } else {
+            ai_walk(game, entity, enemy,
+                target_angle + rng_range(&game->rng, -20.0f, 20.0f), 30.0f, 10.0f);
+            enemy->alarm_ticks = (uint16_t)(enemy->alarm_ticks / 2u);
+        }
+    } else if (ai_chance(game, 2u, 3u)) {
+        enemy->wander_angle = enemy->gun_angle = rng_range(&game->rng, 0.0f, 360.0f);
+        ai_motion_add(entity, enemy->wander_angle, 0.4f);
+        enemy->walk_ticks = ai_ticks(game, 20.0f, 10.0f);
+    } else if (enemy->grenades && ((ai_chance(game, 1u, 3u + ai_live_nades(game) * 3u) &&
+        enemy->freeze > 40u && distance < 160.0f &&
+        hypotf(enemy->target_x - player->x, enemy->target_y - player->y) < 160.0f &&
+        hypotf(entity->x - enemy->target_x, entity->y - enemy->target_y) > 64.0f) ||
+        ai_chance(game, 1u, 8u))) {
+        ai_popo_nade(game, entity, enemy);
+    }
+}
+
+static void alarm_elite_grunt(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, bool visible,
+    float distance, float target_angle)
+{
+    enemy->alarm_ticks = ai_ticks(game, 13.0f, 5.0f);
+    if (ai_chance(game, 1u, 3u)) enemy->roll_ticks = 0u;
+    if (distance < 64.0f && ai_chance(game, 3u, 4u)) {
+        enemy->gun_angle = enemy->wander_angle = target_angle;
+        enemy->roll_ticks = 0u;
+        ai_motion_add(entity, target_angle, 10.0f);
+        enemy->walk_ticks = ai_ticks(game, 20.0f, 10.0f);
+        enemy->alarm_ticks = (uint16_t)(enemy->alarm_ticks / 3u);
+    } else if (ai_chance(game, 1u, 2u) && enemy->freeze > 40u) {
+        enemy->wander_angle = target_angle + (distance > 150.0f ?
+            rng_range(&game->rng, -30.0f, 30.0f) :
+            (ai_chance(game, 1u, 2u) ? 1.0f : -1.0f) * rng_range(&game->rng, 70.0f, 130.0f));
+        enemy->roll_ticks = 22u;
+    }
+    if (visible) {
+        enemy->gun_angle = target_angle + rng_range(&game->rng, -15.0f, 15.0f);
+        if (ai_chance(game, 2u, 3u) && enemy->freeze > 40u) {
+            enemy->ammo = 3u;
+            enemy->fire_ticks = 1u;
+            enemy->alarm2_ticks = 1u;
+            enemy->alarm_ticks = ai_ticks(game, 14.0f, 2.0f);
+        } else {
+            ai_walk(game, entity, enemy, target_angle + (distance > 48.0f ? 0.0f : 180.0f) +
+                rng_range(&game->rng, -25.0f, 25.0f), 10.0f, 10.0f);
+            if (enemy->freeze < 40u)
+                enemy->alarm_ticks = (uint16_t)(enemy->alarm_ticks + ai_ticks(game, 0.0f, 30.0f));
+        }
+    } else if (ai_chance(game, 1u, 4u)) {
+        enemy->wander_angle = enemy->gun_angle = rng_range(&game->rng, 0.0f, 360.0f);
+        ai_motion_add(entity, enemy->wander_angle, 0.4f);
+        enemy->walk_ticks = ai_ticks(game, 20.0f, 10.0f);
+    } else if (enemy->grenades && enemy->freeze > 40u && ai_chance(game, 1u, 5u) &&
+        distance < 180.0f) {
+        enemy->alarm_ticks = (uint16_t)(enemy->alarm_ticks + 30u);
+        enemy->roll_ticks = 0u;
+        enemy->walk_ticks = 0u;
+        --enemy->grenades;
+        enemy->gun_angle = target_angle + rng_range(&game->rng, -10.0f, 10.0f);
+        (void)spawn_enemy_projectile(game, entity->x, entity->y,
+            enemy->gun_angle + rng_range(&game->rng, -10.0f, 10.0f),
+            10.0f, 4.0f, 4.0f, NT_FOE_SHOT_POPO_ROCKET);
+    }
+}
+
+static void alarm_shielder(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, const NtEntity *player,
+    bool visible, float distance, float target_angle, const char *name)
+{
+    const bool elite = name[0] == 'E';
+    enemy->alarm_ticks = ai_ticks(game, 15.0f, 5.0f);
+    if (enemy->rage) {
+        /* Shield over; the EliteShield also relocates its owner. */
+        unsigned tries;
+        enemy->rage = 0u;
+        for (tries = 0; elite && tries < 8u; ++tries) {
+            const float dir = rng_range(&game->rng, 0.0f, 360.0f) * NT_PI / 180.0f;
+            const float dist = rng_range(&game->rng, 32.0f, 96.0f);
+            const float tx = player->x + cosf(dir) * dist;
+            const float ty = player->y - sinf(dir) * dist;
+            NtGameShell *from, *to;
+            if (enemy_blocked(game, enemy, tx, ty)) continue;
+            from = (NtGameShell *)nt_ring_push(&game->decor_ring);
+            if (from) {
+                memset(from, 0, sizeof(*from));
+                from->x = entity->x; from->y = entity->y;
+                from->life_frames = 16u; from->bullet_hit = NT_FX_IDPD_PORTAL;
+            }
+            to = (NtGameShell *)nt_ring_push(&game->decor_ring);
+            if (to) {
+                memset(to, 0, sizeof(*to));
+                to->x = tx; to->y = ty; to->life_frames = 16u; to->bullet_hit = NT_FX_IDPD_PORTAL;
+            }
+            entity->x = tx; entity->y = ty;
+            break;
+        }
+    }
+    if (visible) {
+        enemy->gun_angle = target_angle;
+        if ((elite ? ai_chance(game, 3u, 4u) : ai_chance(game, 1u, 2u)) &&
+            enemy->freeze > 40u && distance <= (elite ? 150.0f : 250.0f)) {
+            enemy->ammo = elite ? 6u : 8u;
+            enemy->fire_ticks = 1u;
+            enemy->alarm2_ticks = elite ? 5u : 2u;
+            enemy->alarm_ticks = elite ? 20u : 50u;
+        } else if (ai_chance(game, 1u, 3u)) {
+            ai_shield(enemy, 85u);
+        } else {
+            ai_walk(game, entity, enemy, target_angle + (elite ?
+                rng_range(&game->rng, -25.0f, 25.0f) : distance > 64.0f ?
+                rng_range(&game->rng, -25.0f, 25.0f) :
+                180.0f + rng_range(&game->rng, -45.0f, 45.0f)), 10.0f, 10.0f);
+            if (enemy->freeze < 40u)
+                enemy->alarm_ticks = (uint16_t)(enemy->alarm_ticks + ai_ticks(game, 0.0f, 30.0f));
+        }
+    } else if (ai_chance(game, 1u, 3u)) {
+        enemy->wander_angle = enemy->gun_angle = rng_range(&game->rng, 0.0f, 360.0f);
+        ai_motion_add(entity, enemy->wander_angle, 0.4f);
+        enemy->walk_ticks = ai_ticks(game, 20.0f, 10.0f);
+    } else if (enemy->freeze > 40u && ai_chance(game, 1u, 4u) &&
+        (elite || distance < 96.0f)) {
+        ai_shield(enemy, 75u);
+    }
+}
+
 /* Stage D (I01-I14) Alarm_1.gml handlers. */
 static bool strict_ai_alarm_ranged(NtGame *game, NtEntity *entity, NtGameEnemy *enemy,
     const NtEntity *player, bool visible, float distance, float target_angle)
@@ -248,367 +683,365 @@ static bool strict_ai_alarm_ranged(NtGame *game, NtEntity *entity, NtGameEnemy *
         enemy->target_y = player->y;
     }
     if (strcmp(name, "Ratking") == 0) {
-        enemy->alarm_ticks = ai_ticks(game, 30.0f, 10.0f);
-        enemy->walk_ticks = ai_ticks(game, 10.0f, 10.0f);
-        if (visible && !enemy->ammo && ai_chance(game, 1u, 3u)) {
-            enemy->ammo = (uint16_t)(3u + nt_rng_bounded(&game->rng, 3u));
-            enemy->fire_ticks = 1u;
-            enemy->alarm2_ticks = 1u;
-            enemy->gun_angle = target_angle;
-            enemy->alarm_ticks = ai_ticks(game, 30.0f, 5.0f);
-            enemy->walk_ticks = ai_ticks(game, 40.0f, 10.0f);
-        }
-        enemy->wander_angle = target_angle + 180.0f + rng_range(&game->rng, -40.0f, 40.0f);
-        ai_set_motion(entity, enemy->wander_angle, 0.4f);
-        if (distance < 64.0f) {
-            enemy->walk_ticks = ai_ticks(game, 40.0f, 10.0f);
-            enemy->wander_angle = target_angle + 180.0f +
-                rng_range(&game->rng, -10.0f, 10.0f) +
-                (ai_chance(game, 2u, 3u) ? 180.0f : 0.0f);
-        }
+        alarm_ratking(game, entity, enemy, visible, distance, target_angle);
     } else if (strcmp(name, "Salamander") == 0) {
-        const bool aimed = visible && ai_chance(game, 1u, 2u);
-        enemy->alarm_ticks = ai_ticks(game, 10.0f, 10.0f);
-        enemy->walk_ticks = 0u;
-        if (aimed || ai_chance(game, 1u, 20u)) {
-            enemy->ammo = 45u;
-            enemy->fire_ticks = 1u;
-            enemy->alarm2_ticks = 5u;
-            enemy->gun_angle = aimed ? target_angle + rng_range(&game->rng, -20.0f, 20.0f) :
-                rng_range(&game->rng, 0.0f, 360.0f);
-        } else {
-            ai_walk(game, entity, enemy,
-                target_angle + rng_range(&game->rng, -50.0f, 50.0f), 40.0f, 10.0f);
-            enemy->alarm_ticks = (uint16_t)(enemy->alarm_ticks + 40u);
-        }
+        alarm_salamander(game, entity, enemy, visible, target_angle);
     } else if (strcmp(name, "Wolf") == 0) {
-        enemy->alarm_ticks = ai_ticks(game, 30.0f, 20.0f);
-        enemy->walk_ticks = enemy->alarm_ticks;
-        if (visible) {
-            if (ai_chance(game, 1u, 2u)) {
-                enemy->wander_angle = enemy->gun_angle = target_angle;
-                enemy->fire_ticks = 12u; /* sprWolfFire roll */
-                enemy->alarm2_ticks = 10u;
-                enemy->image_index = 0.0f;
-                enemy->alarm_ticks = 30u;
-            } else {
-                enemy->wander_angle = target_angle + rng_range(&game->rng, -15.0f, 15.0f);
-                if (ai_chance(game, 1u, 4u)) {
-                    entity->vx = entity->vy = 0.0f;
-                    enemy->walk_ticks = 0u;
-                }
-            }
-        } else {
-            if (ai_chance(game, 1u, 3u)) {
-                entity->vx = entity->vy = 0.0f;
-                enemy->walk_ticks = 0u;
-            }
-            ai_motion_add(entity, rng_range(&game->rng, 0.0f, 360.0f), 2.0f);
-            ai_motion_add(entity, target_angle, 1.5f);
-        }
+        alarm_wolf(game, entity, enemy, visible, target_angle);
     } else if (strcmp(name, "SuperFrog") == 0) {
-        enemy->alarm_ticks = ai_ticks(game, 30.0f, 20.0f);
-        if (visible) {
-            enemy->wander_angle = target_angle + rng_range(&game->rng, -10.0f, 10.0f);
-            ai_set_motion(entity, enemy->wander_angle, 2.5f);
-        } else {
-            ai_motion_add(entity, rng_range(&game->rng, 0.0f, 360.0f), 0.5f);
-        }
+        alarm_super_frog(game, entity, enemy, visible, target_angle);
     } else if (strcmp(name, "Gator") == 0 || strcmp(name, "BuffGator") == 0) {
-        const bool buff = name[0] == 'B';
-        enemy->alarm_ticks = ai_ticks(game, buff ? 30.0f : 20.0f, 10.0f);
-        if (visible) {
-            enemy->gun_angle = target_angle;
-            if (distance > 48.0f && distance < 128.0f) {
-                if (ai_chance(game, 1u, 3u)) {
-                    enemy->fire_ticks = 1u;
-                    enemy->ammo = 1u;
-                    enemy->alarm2_ticks = buff ? 15u : 10u;
-                } else {
-                    ai_walk(game, entity, enemy,
-                        target_angle + rng_range(&game->rng, -90.0f, 90.0f), 10.0f, 10.0f);
-                }
-            } else {
-                ai_walk(game, entity, enemy,
-                    target_angle + 180.0f + rng_range(&game->rng, -10.0f, 10.0f), 40.0f, 10.0f);
-            }
-        } else if (ai_chance(game, 1u, 4u)) {
-            ai_stroll(game, entity, enemy, 20.0f, 10.0f, 30.0f);
-        }
+        alarm_gator(game, entity, enemy, visible, distance, target_angle, name);
     } else if (strcmp(name, "Molefish") == 0) {
-        enemy->alarm_ticks = ai_ticks(game, 15.0f, 10.0f);
-        if (visible) {
-            enemy->gun_angle = target_angle;
-            if (distance <= 96.0f) {
-                ai_walk(game, entity, enemy,
-                    target_angle + 180.0f + rng_range(&game->rng, -10.0f, 10.0f), 20.0f, 10.0f);
-            } else if (ai_chance(game, 1u, 4u)) {
-                (void)spawn_enemy_projectile(game, entity->x, entity->y,
-                    target_angle + rng_range(&game->rng, -2.0f, 2.0f), 4.0f, 3.0f, 3.0f, 3u);
-                enemy->alarm_ticks = ai_ticks(game, 20.0f, 5.0f);
-            } else {
-                ai_walk(game, entity, enemy, target_angle +
-                    (ai_chance(game, 1u, 2u) ? 1.0f : -1.0f) *
-                    rng_range(&game->rng, 45.0f, 135.0f), 10.0f, 10.0f);
-            }
-        } else if (ai_chance(game, 1u, 4u)) {
-            ai_stroll(game, entity, enemy, 20.0f, 5.0f, 0.0f);
-        }
+        alarm_molefish(game, entity, enemy, visible, distance, target_angle);
     } else if (strcmp(name, "Molesarge") == 0) {
-        enemy->alarm_ticks = ai_ticks(game, 15.0f, 10.0f);
-        if (visible) {
-            enemy->gun_angle = target_angle;
-            if (distance >= 120.0f) {
-                ai_walk(game, entity, enemy,
-                    target_angle + rng_range(&game->rng, -10.0f, 10.0f), 30.0f, 10.0f);
-            } else if (ai_chance(game, 1u, 3u)) {
-                static const float spread[5] = { 0.0f, -15.0f, 15.0f, -30.0f, 30.0f };
-                const float base = target_angle + rng_range(&game->rng, -10.0f, 10.0f);
-                unsigned i;
-                for (i = 0; i < 5u; ++i)
-                    (void)spawn_enemy_projectile(game, entity->x, entity->y,
-                        base + spread[i], rng_range(&game->rng, 10.0f, 12.0f),
-                        1.0f, 3.0f, 8u);
-                enemy->gun_angle = base;
-                ai_motion_add(entity, base + 180.0f, 3.0f);
-                enemy->alarm_ticks = ai_ticks(game, 30.0f, 5.0f);
-            } else {
-                ai_walk(game, entity, enemy, target_angle +
-                    (ai_chance(game, 1u, 2u) ? 1.0f : -1.0f) *
-                    rng_range(&game->rng, 45.0f, 135.0f), 10.0f, 10.0f);
-            }
-        } else if (ai_chance(game, 1u, 4u)) {
-            ai_stroll(game, entity, enemy, 20.0f, 5.0f, 0.0f);
-        }
+        alarm_molesarge(game, entity, enemy, visible, distance, target_angle);
     } else if (strcmp(name, "JungleBandit") == 0) {
-        enemy->alarm_ticks = ai_ticks(game, 10.0f, 5.0f);
-        if (visible) {
-            enemy->gun_angle = target_angle;
-            if (distance <= 48.0f) {
-                ai_walk(game, entity, enemy,
-                    target_angle + 180.0f + rng_range(&game->rng, -10.0f, 10.0f), 40.0f, 10.0f);
-            } else if (ai_chance(game, 1u, 2u) && distance <= 96.0f) {
-                enemy->ammo = 6u;
-                enemy->fire_ticks = 1u;
-                enemy->alarm2_ticks = 1u;
-                enemy->alarm_ticks = ai_ticks(game, 20.0f, 5.0f);
-            } else {
-                ai_walk(game, entity, enemy,
-                    target_angle + rng_range(&game->rng, -90.0f, 90.0f), 10.0f, 10.0f);
-            }
-        } else if (ai_chance(game, 1u, 4u)) {
-            ai_stroll(game, entity, enemy, 20.0f, 10.0f, 30.0f);
-        }
+        alarm_jungle_bandit(game, entity, enemy, visible, distance, target_angle);
     } else if (strcmp(name, "Jock") == 0) {
-        enemy->alarm_ticks = ai_ticks(game, 20.0f, 10.0f);
-        enemy->fire_ticks = 0u;
-        if (visible) {
-            enemy->gun_angle = target_angle;
-            if (distance <= 96.0f) {
-                ai_walk(game, entity, enemy,
-                    target_angle + rng_range(&game->rng, -5.0f, 5.0f), 40.0f, 10.0f);
-            } else if (enemy->ammo &&
-                ai_chance(game, 1u, enemy->ammo < 8u ? 8u - enemy->ammo : 1u)) {
-                --enemy->ammo;
-                enemy->fire_ticks = 1u;
-                enemy->image_index = 0.0f;
-                enemy->alarm_ticks = 8u;
-                (void)spawn_enemy_projectile(game, entity->x, entity->y,
-                    target_angle + rng_range(&game->rng, -5.0f, 5.0f),
-                    2.0f, 4.0f, 4.0f, 12u);
-            } else if (ai_chance(game, 2u, 3u)) {
-                ai_walk(game, entity, enemy,
-                    target_angle + rng_range(&game->rng, -40.0f, 40.0f), 10.0f, 10.0f);
-            }
-        } else if (ai_chance(game, 1u, 4u)) {
-            ai_stroll(game, entity, enemy, 20.0f, 10.0f, 30.0f);
-        }
+        alarm_jock(game, entity, enemy, visible, distance, target_angle);
     } else if (strcmp(name, "Grunt") == 0) {
-        const unsigned cooling = game->reload_frames ? 0u : 3u; /* target.can_shoot * 3 */
-        enemy->alarm_ticks = ai_ticks(game, 15.0f, 20.0f);
-        if (enemy->roll_ticks) return true;
-        if (rng_range(&game->rng, 0.0f, (float)entity->hp / 2.0f + 2.0f + (float)cooling) < 1.0f &&
-            enemy->freeze > 40u) {
-            enemy->wander_angle = target_angle + (distance > 150.0f ?
-                rng_range(&game->rng, -30.0f, 30.0f) :
-                (ai_chance(game, 1u, 2u) ? 1.0f : -1.0f) * rng_range(&game->rng, 70.0f, 130.0f));
-            enemy->roll_ticks = 18u;
-            enemy->body_angle = 0.0f;
-        } else if (visible) {
-            enemy->gun_angle = target_angle;
-            if (ai_chance(game, 1u, 2u) && enemy->freeze > 40u) {
-                (void)spawn_enemy_projectile(game, entity->x, entity->y,
-                    target_angle + rng_range(&game->rng, -3.0f, 3.0f), 8.0f, 3.0f, 3.0f, 9u);
-                enemy->alarm_ticks = ai_ticks(game, 3.0f, 2.0f);
-            } else {
-                ai_walk(game, entity, enemy, target_angle + (distance > 48.0f ? 0.0f : 180.0f) +
-                    rng_range(&game->rng, -25.0f, 25.0f), 10.0f, 10.0f);
-                if (enemy->freeze < 40u)
-                    enemy->alarm_ticks = (uint16_t)(enemy->alarm_ticks + ai_ticks(game, 0.0f, 30.0f));
-            }
-        } else if (ai_chance(game, 1u, 4u)) {
-            enemy->wander_angle = enemy->gun_angle = rng_range(&game->rng, 0.0f, 360.0f);
-            ai_motion_add(entity, enemy->wander_angle, 0.4f);
-            enemy->walk_ticks = ai_ticks(game, 20.0f, 10.0f);
-        } else if (ai_popo_wants_nade(game, entity, enemy, player)) {
-            ai_popo_nade(game, entity, enemy);
-        }
+        if (alarm_grunt(game, entity, enemy, player, visible, distance, target_angle)) return true;
     } else if (strcmp(name, "Inspector") == 0) {
-        enemy->alarm_ticks = ai_ticks(game, 20.0f, 20.0f);
-        enemy->aiming = 0u;
-        if (ai_chance(game, 1u, 3u) && enemy->freeze > 40u) {
-            enemy->aiming = 1u; /* control */
-        } else if (visible) {
-            enemy->gun_angle = target_angle;
-            if (ai_chance(game, 1u, 2u) && enemy->freeze > 40u) {
-                (void)spawn_enemy_projectile(game, entity->x, entity->y,
-                    target_angle + rng_range(&game->rng, -6.0f, 6.0f), 16.0f, 5.0f, 4.0f, 10u);
-                enemy->alarm_ticks = ai_ticks(game, 20.0f, 10.0f);
-            } else {
-                ai_walk(game, entity, enemy, target_angle + (distance > 48.0f ? 0.0f : 180.0f) +
-                    rng_range(&game->rng, -25.0f, 25.0f), 10.0f, 10.0f);
-                if (enemy->freeze < 40u)
-                    enemy->alarm_ticks = (uint16_t)(enemy->alarm_ticks + ai_ticks(game, 0.0f, 30.0f));
-            }
-        } else if (ai_chance(game, 1u, 4u)) {
-            enemy->wander_angle = enemy->gun_angle = rng_range(&game->rng, 0.0f, 360.0f);
-            ai_motion_add(entity, enemy->wander_angle, 0.4f);
-            enemy->walk_ticks = ai_ticks(game, 20.0f, 10.0f);
-        } else if (ai_popo_wants_nade(game, entity, enemy, player)) {
-            ai_popo_nade(game, entity, enemy);
-        }
+        alarm_inspector(game, entity, enemy, player, visible, distance, target_angle);
     } else if (strcmp(name, "EliteInspector") == 0) {
-        enemy->alarm_ticks = ai_ticks(game, 20.0f, 10.0f);
-        if (enemy->aiming && ai_chance(game, 1u, 2u)) enemy->aiming = 0u;
-        if (ai_chance(game, 1u, 2u) && enemy->freeze > 40u) {
-            enemy->aiming = 1u;
-            enemy->alarm_ticks = (uint16_t)(enemy->alarm_ticks + 10u);
-        }
-        if (visible) {
-            enemy->gun_angle = target_angle;
-            if (ai_chance(game, 2u, 3u) && enemy->freeze > 40u && distance < 64.0f) {
-                enemy->fire_ticks = 1u;
-                enemy->alarm2_ticks = 5u;
-                enemy->alarm_ticks = (uint16_t)(enemy->alarm_ticks + 5u);
-                enemy->walk_ticks = 0u;
-            } else {
-                ai_walk(game, entity, enemy,
-                    target_angle + rng_range(&game->rng, -20.0f, 20.0f), 30.0f, 10.0f);
-                enemy->alarm_ticks = (uint16_t)(enemy->alarm_ticks / 2u);
-            }
-        } else if (ai_chance(game, 2u, 3u)) {
-            enemy->wander_angle = enemy->gun_angle = rng_range(&game->rng, 0.0f, 360.0f);
-            ai_motion_add(entity, enemy->wander_angle, 0.4f);
-            enemy->walk_ticks = ai_ticks(game, 20.0f, 10.0f);
-        } else if (enemy->grenades && ((ai_chance(game, 1u, 3u + ai_live_nades(game) * 3u) &&
-            enemy->freeze > 40u && distance < 160.0f &&
-            hypotf(enemy->target_x - player->x, enemy->target_y - player->y) < 160.0f &&
-            hypotf(entity->x - enemy->target_x, entity->y - enemy->target_y) > 64.0f) ||
-            ai_chance(game, 1u, 8u))) {
-            ai_popo_nade(game, entity, enemy);
-        }
+        alarm_elite_inspector(game, entity, enemy, player, visible, distance, target_angle);
     } else if (strcmp(name, "EliteGrunt") == 0) {
-        enemy->alarm_ticks = ai_ticks(game, 13.0f, 5.0f);
-        if (ai_chance(game, 1u, 3u)) enemy->roll_ticks = 0u;
-        if (distance < 64.0f && ai_chance(game, 3u, 4u)) {
-            enemy->gun_angle = enemy->wander_angle = target_angle;
-            enemy->roll_ticks = 0u;
-            ai_motion_add(entity, target_angle, 10.0f);
-            enemy->walk_ticks = ai_ticks(game, 20.0f, 10.0f);
-            enemy->alarm_ticks = (uint16_t)(enemy->alarm_ticks / 3u);
-        } else if (ai_chance(game, 1u, 2u) && enemy->freeze > 40u) {
-            enemy->wander_angle = target_angle + (distance > 150.0f ?
-                rng_range(&game->rng, -30.0f, 30.0f) :
-                (ai_chance(game, 1u, 2u) ? 1.0f : -1.0f) * rng_range(&game->rng, 70.0f, 130.0f));
-            enemy->roll_ticks = 22u;
-        }
-        if (visible) {
-            enemy->gun_angle = target_angle + rng_range(&game->rng, -15.0f, 15.0f);
-            if (ai_chance(game, 2u, 3u) && enemy->freeze > 40u) {
-                enemy->ammo = 3u;
-                enemy->fire_ticks = 1u;
-                enemy->alarm2_ticks = 1u;
-                enemy->alarm_ticks = ai_ticks(game, 14.0f, 2.0f);
-            } else {
-                ai_walk(game, entity, enemy, target_angle + (distance > 48.0f ? 0.0f : 180.0f) +
-                    rng_range(&game->rng, -25.0f, 25.0f), 10.0f, 10.0f);
-                if (enemy->freeze < 40u)
-                    enemy->alarm_ticks = (uint16_t)(enemy->alarm_ticks + ai_ticks(game, 0.0f, 30.0f));
-            }
-        } else if (ai_chance(game, 1u, 4u)) {
-            enemy->wander_angle = enemy->gun_angle = rng_range(&game->rng, 0.0f, 360.0f);
-            ai_motion_add(entity, enemy->wander_angle, 0.4f);
-            enemy->walk_ticks = ai_ticks(game, 20.0f, 10.0f);
-        } else if (enemy->grenades && enemy->freeze > 40u && ai_chance(game, 1u, 5u) &&
-            distance < 180.0f) {
-            enemy->alarm_ticks = (uint16_t)(enemy->alarm_ticks + 30u);
-            enemy->roll_ticks = 0u;
-            enemy->walk_ticks = 0u;
-            --enemy->grenades;
-            enemy->gun_angle = target_angle + rng_range(&game->rng, -10.0f, 10.0f);
-            (void)spawn_enemy_projectile(game, entity->x, entity->y,
-                enemy->gun_angle + rng_range(&game->rng, -10.0f, 10.0f),
-                10.0f, 4.0f, 4.0f, 23u);
-        }
+        alarm_elite_grunt(game, entity, enemy, visible, distance, target_angle);
     } else if (strcmp(name, "Shielder") == 0 || strcmp(name, "EliteShielder") == 0) {
-        const bool elite = name[0] == 'E';
-        enemy->alarm_ticks = ai_ticks(game, 15.0f, 5.0f);
-        if (enemy->rage) {
-            /* Shield over; the EliteShield also relocates its owner. */
-            unsigned tries;
-            enemy->rage = 0u;
-            for (tries = 0; elite && tries < 8u; ++tries) {
-                const float dir = rng_range(&game->rng, 0.0f, 360.0f) * NT_PI / 180.0f;
-                const float dist = rng_range(&game->rng, 32.0f, 96.0f);
-                const float tx = player->x + cosf(dir) * dist;
-                const float ty = player->y - sinf(dir) * dist;
-                NtGameShell *from, *to;
-                if (enemy_blocked(game, enemy, tx, ty)) continue;
-                from = (NtGameShell *)nt_ring_push(&game->decor_ring);
-                if (from) {
-                    memset(from, 0, sizeof(*from));
-                    from->x = entity->x; from->y = entity->y;
-                    from->life_frames = 16u; from->bullet_hit = 13u;
-                }
-                to = (NtGameShell *)nt_ring_push(&game->decor_ring);
-                if (to) {
-                    memset(to, 0, sizeof(*to));
-                    to->x = tx; to->y = ty; to->life_frames = 16u; to->bullet_hit = 13u;
-                }
-                entity->x = tx; entity->y = ty;
-                break;
-            }
-        }
-        if (visible) {
-            enemy->gun_angle = target_angle;
-            if ((elite ? ai_chance(game, 3u, 4u) : ai_chance(game, 1u, 2u)) &&
-                enemy->freeze > 40u && distance <= (elite ? 150.0f : 250.0f)) {
-                enemy->ammo = elite ? 6u : 8u;
-                enemy->fire_ticks = 1u;
-                enemy->alarm2_ticks = elite ? 5u : 2u;
-                enemy->alarm_ticks = elite ? 20u : 50u;
-            } else if (ai_chance(game, 1u, 3u)) {
-                ai_shield(enemy, 85u);
-            } else {
-                ai_walk(game, entity, enemy, target_angle + (elite ?
-                    rng_range(&game->rng, -25.0f, 25.0f) : distance > 64.0f ?
-                    rng_range(&game->rng, -25.0f, 25.0f) :
-                    180.0f + rng_range(&game->rng, -45.0f, 45.0f)), 10.0f, 10.0f);
-                if (enemy->freeze < 40u)
-                    enemy->alarm_ticks = (uint16_t)(enemy->alarm_ticks + ai_ticks(game, 0.0f, 30.0f));
-            }
-        } else if (ai_chance(game, 1u, 3u)) {
-            enemy->wander_angle = enemy->gun_angle = rng_range(&game->rng, 0.0f, 360.0f);
-            ai_motion_add(entity, enemy->wander_angle, 0.4f);
-            enemy->walk_ticks = ai_ticks(game, 20.0f, 10.0f);
-        } else if (enemy->freeze > 40u && ai_chance(game, 1u, 4u) &&
-            (elite || distance < 96.0f)) {
-            ai_shield(enemy, 75u);
-        }
+        alarm_shielder(game, entity, enemy, player, visible, distance, target_angle, name);
     } else {
         return false;
     }
     return true;
+}
+
+static void alarm_freak(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, bool visible,
+    float target_angle, const char *name)
+{
+    const float arc = strcmp(name, "Freak") == 0 ? 40.0f : 90.0f;
+    enemy->alarm_ticks = ai_ticks(game, 6.0f, 5.0f);
+    if (visible) {
+        enemy->walk_ticks = 20u;
+        enemy->wander_angle = target_angle + rng_range(&game->rng, -arc, arc);
+        ai_motion_add(entity, enemy->wander_angle, 1.5f);
+    } else {
+        enemy->wander_angle = rng_range(&game->rng, 0.0f, 360.0f);
+        ai_motion_add(entity, enemy->wander_angle, 0.5f);
+    }
+}
+
+static void alarm_rat(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, bool visible, float target_angle,
+    const char *name)
+{
+    enemy->alarm_ticks = strcmp(name, "BoneFish") == 0 ? 5u : ai_ticks(game, 10.0f, 30.0f);
+    if (visible) {
+        enemy->wander_angle = target_angle + rng_range(&game->rng, -10.0f, 10.0f);
+        ai_set_motion(entity, enemy->wander_angle, 0.4f);
+        enemy->walk_ticks = ai_ticks(game, 40.0f, 10.0f);
+        enemy->alarm_ticks = enemy->walk_ticks;
+    } else if (ai_chance(game, 1u, 5u)) {
+        enemy->wander_angle = rng_range(&game->rng, 0.0f, 360.0f);
+        ai_motion_add(entity, enemy->wander_angle, 0.4f);
+        enemy->walk_ticks = ai_ticks(game, 10.0f, 15.0f);
+        enemy->alarm_ticks = (uint16_t)(enemy->walk_ticks + ai_ticks(game, 10.0f, 30.0f));
+    }
+}
+
+static void alarm_spider(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, bool visible, float distance,
+    float target_angle)
+{
+    enemy->alarm_ticks = ai_ticks(game, 20.0f, 10.0f);
+    enemy->rage = 0u; /* maxspeed 3 */
+    if (visible && distance < 96.0f) {
+        enemy->rage = 1u; /* maxspeed 5 */
+        enemy->wander_angle = target_angle + rng_range(&game->rng, -40.0f, 40.0f);
+        ai_set_motion(entity, enemy->wander_angle, 0.4f);
+        enemy->walk_ticks = ai_ticks(game, 15.0f, 5.0f);
+        enemy->alarm_ticks = (uint16_t)(enemy->walk_ticks + 5u);
+    } else if (ai_chance(game, 1u, 2u)) {
+        enemy->wander_angle = rng_range(&game->rng, 0.0f, 360.0f);
+        ai_motion_add(entity, enemy->wander_angle, 0.4f);
+        enemy->walk_ticks = ai_ticks(game, 10.0f, 10.0f);
+        enemy->alarm_ticks = (uint16_t)(enemy->walk_ticks + ai_ticks(game, 10.0f, 10.0f));
+    }
+}
+
+static void alarm_exploder(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, bool visible,
+    float target_angle)
+{
+    enemy->alarm_ticks = ai_ticks(game, 30.0f, 20.0f);
+    if (visible) {
+        const float speed = hypotf(entity->vx, entity->vy);
+        enemy->wander_angle = target_angle + rng_range(&game->rng, -10.0f, 10.0f);
+        ai_set_motion(entity, enemy->wander_angle, speed);
+    } else {
+        ai_motion_add(entity, rng_range(&game->rng, 0.0f, 360.0f), 0.5f);
+    }
+}
+
+static void alarm_crystal(NtGame *game, NtGameEnemy *enemy, bool visible, float distance,
+    float target_angle, const char *name)
+{
+    const bool lightning = strcmp(name, "LightningCrystal") == 0;
+    const bool inverted = strcmp(name, "InvLaserCrystal") == 0;
+    enemy->alarm_ticks = ai_ticks(game, lightning ? 20.0f : 30.0f, 10.0f);
+    if (!inverted) enemy->walk_ticks = 0u;
+    else if (!enemy->walk_ticks && ai_chance(game, 1u, 5u))
+        enemy->walk_ticks = 45u; /* alarm[3] teleport countdown */
+    if (visible && distance < 160.0f) {
+        if (lightning ? distance < 96.0f : distance > 64.0f) {
+            enemy->ammo = 4u;
+            enemy->fire_ticks = 1u;
+            enemy->aiming = 1u;
+            enemy->alarm2_ticks = lightning ? 20u : 30u;
+            enemy->gun_angle = target_angle;
+            enemy->alarm_ticks = ai_ticks(game, 90.0f, 10.0f);
+        } else if (lightning ? ai_chance(game, 1u, 2u) : ai_chance(game, 1u, 3u)) {
+            enemy->wander_angle = lightning ?
+                target_angle + rng_range(&game->rng, -20.0f, 20.0f) : target_angle;
+        } else if (ai_chance(game, 1u, 2u)) {
+            enemy->wander_angle = target_angle + rng_range(&game->rng, 90.0f, 270.0f);
+        }
+    } else if (ai_chance(game, 1u, 3u)) {
+        enemy->wander_angle = rng_range(&game->rng, 0.0f, 360.0f);
+    }
+}
+
+static void alarm_snow_tank(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, bool visible,
+    float distance, float target_angle, const char *name)
+{
+    const bool gold = strcmp(name, "GoldSnowTank") == 0;
+    const float side = ai_chance(game, 1u, 2u) ? 1.0f : -1.0f;
+    enemy->alarm_ticks = ai_ticks(game, gold ? 15.0f : 40.0f, gold ? 5.0f : 30.0f);
+    enemy->variant = 0u; /* rest = 0 */
+    if (visible && (gold || distance < 240.0f)) {
+        const bool in_range = distance > 64.0f && (!gold || distance < 160.0f);
+        const bool attack = !enemy->ammo && ai_chance(game, 1u, gold ? 2u : 6u) && in_range;
+        if (attack) {
+            enemy->gun_angle = target_angle;
+            enemy->aiming = 1u;
+            enemy->fire_ticks = 1u;
+            enemy->ammo = 16u;
+            enemy->alarm2_ticks = gold ? 10u : 40u;
+        }
+        if (!gold)
+            enemy->wander_angle = target_angle +
+                side * rng_range(&game->rng, 70.0f, 110.0f);
+        else if (attack)
+            enemy->wander_angle = target_angle + 70.0f +
+                side * rng_range(&game->rng, 0.0f, 40.0f);
+        else
+            ai_motion_add(entity, rng_range(&game->rng, 0.0f, 360.0f), 0.5f);
+    } else {
+        ai_motion_add(entity, rng_range(&game->rng, 0.0f, 360.0f), 0.5f);
+    }
+}
+
+static void alarm_guardian(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, bool visible, float distance,
+    float target_angle, const char *name)
+{
+    const bool just_fired = enemy->aiming != 0u;
+    enemy->aiming = 0u;
+    enemy->alarm_ticks = (uint16_t)(ai_ticks(game, 10.0f, 40.0f) + (just_fired ? 10u : 0u));
+    if (enemy->rage) {
+        ai_motion_add(entity, rng_range(&game->rng, 0.0f, 360.0f), 0.5f);
+    } else if (visible) {
+        const bool fire = ((distance > 96.0f && ai_chance(game, 2u, 3u)) ||
+            ai_chance(game, 1u, 3u)) && !just_fired;
+        enemy->wander_angle = target_angle + rng_range(&game->rng, -90.0f, 90.0f);
+        if (fire) {
+            const float gx = entity->x + (float)enemy->facing * 16.0f;
+            if (strcmp(name, "Guardian") == 0) {
+                (void)spawn_enemy_projectile(game, gx, entity->y, target_angle,
+                    1.0f, 5.0f, 3.0f, NT_FOE_SHOT_GUARDIAN_BULLET);
+                (void)spawn_enemy_projectile(game, gx, entity->y, target_angle - 40.0f,
+                    2.0f, 5.0f, 3.0f, NT_FOE_SHOT_GUARDIAN_BULLET);
+                (void)spawn_enemy_projectile(game, gx, entity->y, target_angle + 40.0f,
+                    2.0f, 5.0f, 3.0f, NT_FOE_SHOT_GUARDIAN_BULLET);
+            } else {
+                (void)spawn_enemy_projectile(game, entity->x, entity->y,
+                    target_angle + rng_range(&game->rng, -4.0f, 4.0f),
+                    8.0f, 12.0f, 4.0f, NT_FOE_SHOT_BIG_GUARDIAN_BULLET);
+            }
+            enemy->aiming = 1u;
+            enemy->fire_ticks = 12u;
+            enemy->alarm2_ticks = 12u;
+            enemy->alarm_ticks = 12u;
+        } else if (ai_chance(game, 1u, 2u)) {
+            enemy->rage = 1u; /* sprGuardianDisappear, 12 frames at 0.4 */
+            enemy->fire_ticks = 1u;
+            enemy->alarm2_ticks = 30u;
+            enemy->image_index = 0.0f;
+            enemy->alarm_ticks = (uint16_t)(enemy->alarm_ticks + 60u);
+        }
+    }
+}
+
+static void alarm_explo_guardian(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, bool visible,
+    float distance, float target_angle)
+{
+    enemy->alarm_ticks = ai_ticks(game, 6.0f, 5.0f);
+    if (!enemy->rage) {
+        enemy->walk_ticks = (uint16_t)(enemy->alarm_ticks - 1u);
+        if (visible) {
+            enemy->wander_angle = target_angle + rng_range(&game->rng, -20.0f, 20.0f);
+            ai_motion_add(entity, enemy->wander_angle, 1.5f);
+        } else {
+            ai_motion_add(entity, rng_range(&game->rng, 0.0f, 360.0f), 0.5f);
+        }
+        if (distance <= 90.0f) {
+            enemy->rage = 1u;
+            enemy->fire_ticks = 1u;
+            enemy->alarm2_ticks = 60u;
+            enemy->walk_ticks = 0u;
+        }
+    }
+}
+
+static void alarm_raven(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, const NtEntity *player,
+    bool visible, float distance, float target_angle)
+{
+    enemy->alarm_ticks = ai_ticks(game, 20.0f, 10.0f);
+    if (visible && distance > 64.0f) {
+        if (ai_chance(game, 1u, 6u)) {
+            enemy->ammo = 3u;
+            enemy->fire_ticks = 1u;
+            enemy->alarm2_ticks = 1u;
+            enemy->gun_angle = target_angle;
+            enemy->alarm_ticks = ai_ticks(game, 20.0f, 5.0f);
+        } else {
+            enemy->walk_ticks = ai_ticks(game, 20.0f, 10.0f);
+            enemy->gun_angle = target_angle;
+            if (ai_chance(game, 1u, 5u))
+                ai_raven_flock(game, entity, enemy, player, true);
+        }
+    } else if (visible) {
+        enemy->wander_angle = target_angle + 180.0f + rng_range(&game->rng, -10.0f, 10.0f);
+        ai_set_motion(entity, enemy->wander_angle, 0.4f);
+        enemy->walk_ticks = ai_ticks(game, 40.0f, 10.0f);
+        enemy->gun_angle = target_angle;
+    } else if (ai_chance(game, 1u, 3u)) {
+        ai_wander(game, entity, enemy);
+    } else if ((entity->hp < (int16_t)enemy->max_hp || ai_chance(game, 1u, 50u)) &&
+        ai_chance(game, 1u, 2u)) {
+        ai_raven_lift(game, entity, enemy, player);
+        ai_raven_flock(game, entity, enemy, player, false);
+    }
+}
+
+static void alarm_snow_bot(NtGame *game, NtGameEnemy *enemy, const NtEntity *player, float distance,
+    float target_angle)
+{
+    enemy->alarm_ticks = 40u;
+    enemy->melee_damage = 0.0f;
+    enemy->fire_ticks = 0u;
+    if (player && distance < 120.0f && ai_chance(game, 1u, 4u)) {
+        enemy->walk_ticks = 40u;
+        enemy->gun_angle = target_angle + rng_range(&game->rng, -15.0f, 15.0f);
+        enemy->melee_damage = 4.0f;
+        enemy->fire_ticks = 40u;
+    } else if (ai_chance(game, 1u, 5u)) {
+        enemy->gun_angle = rng_range(&game->rng, 0.0f, 360.0f);
+        enemy->walk_ticks = 30u;
+    }
+}
+
+static bool alarm_snow_bot_car(NtGame *game, NtGameEnemy *enemy, bool visible, float distance)
+{
+    /* A successful throw is left to the existing CarThrow branch. */
+    if (visible && enemy->ammo && distance < 160.0f && ai_chance(game, 1u, 3u))
+        return true;
+    enemy->alarm_ticks = 40u;
+    if (ai_chance(game, 1u, 5u)) {
+        enemy->gun_angle = rng_range(&game->rng, 0.0f, 360.0f);
+        enemy->walk_ticks = 30u;
+    }
+    return false;
+}
+
+static void alarm_popo_freak(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, bool visible,
+    float distance, float target_angle)
+{
+    enemy->alarm_ticks = ai_ticks(game, 15.0f, 5.0f);
+    if (visible) {
+        enemy->walk_ticks = 20u;
+        enemy->wander_angle = target_angle + rng_range(&game->rng, -45.0f, 45.0f);
+        ai_motion_add(entity, enemy->wander_angle, 5.0f);
+        if (distance < 160.0f && distance > 64.0f && ai_chance(game, 2u, 3u)) {
+            enemy->gun_angle = target_angle + rng_range(&game->rng, -45.0f, 45.0f);
+            enemy->alarm_ticks = (uint16_t)(enemy->alarm_ticks + 30u);
+            enemy->alarm2_ticks = 15u;
+            enemy->walk_ticks = 6u;
+            enemy->ammo = 8u;
+            enemy->fire_ticks = 1u;
+        }
+    } else {
+        if (ai_chance(game, 1u, 4u)) enemy->walk_ticks = 20u;
+        enemy->wander_angle = rng_range(&game->rng, 0.0f, 360.0f);
+        ai_motion_add(entity, enemy->wander_angle, 3.0f);
+    }
+    enemy->body_angle = enemy->wander_angle; /* walkdir */
+}
+
+static void alarm_necromancer(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, bool visible,
+    float target_angle)
+{
+    enemy->alarm_ticks = ai_ticks(game, 20.0f, 5.0f);
+    if (visible && ai_chance(game, 3u, 5u)) {
+        if (ai_chance(game, 2u, 3u)) {
+            enemy->wander_angle = target_angle + 180.0f +
+                rng_range(&game->rng, -40.0f, 40.0f);
+            ai_motion_add(entity, enemy->wander_angle, 0.4f);
+            enemy->walk_ticks = ai_ticks(game, 40.0f, 10.0f);
+            enemy->alarm_ticks = enemy->walk_ticks;
+            enemy->gun_angle = enemy->wander_angle;
+        } else if (ai_revive_nearest(game, entity, enemy)) {
+            enemy->alarm_ticks = ai_ticks(game, 40.0f, 5.0f);
+        }
+    } else if (ai_chance(game, 3u, 4u)) {
+        if (ai_revive_nearest(game, entity, enemy))
+            enemy->alarm_ticks = ai_ticks(game, 15.0f, 5.0f);
+    } else if (ai_chance(game, 1u, 2u)) {
+        ai_wander(game, entity, enemy);
+    }
+}
+
+static void alarm_ratking_rage(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, const NtEntity *player,
+    float distance, float target_angle)
+{
+    enemy->alarm_ticks = ai_ticks(game, 30.0f, 10.0f);
+    if (player && distance < 100.0f) {
+        enemy->walk_ticks = ai_ticks(game, 40.0f, 10.0f);
+        enemy->wander_angle = target_angle + rng_range(&game->rng, -10.0f, 10.0f);
+        enemy->melee_damage = 4.0f;
+        ai_set_motion(entity, enemy->wander_angle, 0.4f);
+    }
+}
+
+static void alarm_super_fire_baller(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, bool visible,
+    float target_angle)
+{
+    enemy->alarm_ticks = ai_ticks(game, 20.0f, 10.0f);
+    enemy->fire_ticks = 0u;
+    if (!visible) {
+        enemy->wander_angle = rng_range(&game->rng, 0.0f, 360.0f);
+        ai_motion_add(entity, enemy->wander_angle, 1.0f);
+    } else if (ai_chance(game, 1u, 5u)) {
+        /* random(5) >= 4: approach */
+        enemy->wander_angle = target_angle + rng_range(&game->rng, -10.0f, 10.0f);
+    } else {
+        unsigned speed;
+        enemy->wander_angle = target_angle + 180.0f;
+        for (speed = 3u; speed <= 5u; ++speed)
+            (void)spawn_enemy_projectile(game, entity->x, entity->y,
+                target_angle + rng_range(&game->rng, -6.0f, 6.0f),
+                (float)speed, 3.0f, 3.0f, NT_FOE_SHOT_FIREBALL);
+        enemy->gun_angle = target_angle;
+        enemy->fire_ticks = 8u;
+        enemy->alarm2_ticks = 8u;
+        enemy->alarm_ticks = 8u;
+    }
 }
 
 static bool strict_ai_alarm_run(NtGame *game, NtEntity *entity, NtGameEnemy *enemy,
@@ -618,273 +1051,35 @@ static bool strict_ai_alarm_run(NtGame *game, NtEntity *entity, NtGameEnemy *ene
     if (strict_ai_alarm_ranged(game, entity, enemy, player, visible, distance,
         target_angle)) return true;
     if (ai_is_freak(name)) {
-        const float arc = strcmp(name, "Freak") == 0 ? 40.0f : 90.0f;
-        enemy->alarm_ticks = ai_ticks(game, 6.0f, 5.0f);
-        if (visible) {
-            enemy->walk_ticks = 20u;
-            enemy->wander_angle = target_angle + rng_range(&game->rng, -arc, arc);
-            ai_motion_add(entity, enemy->wander_angle, 1.5f);
-        } else {
-            enemy->wander_angle = rng_range(&game->rng, 0.0f, 360.0f);
-            ai_motion_add(entity, enemy->wander_angle, 0.5f);
-        }
+        alarm_freak(game, entity, enemy, visible, target_angle, name);
     } else if (ai_is_rat(name)) {
-        enemy->alarm_ticks = strcmp(name, "BoneFish") == 0 ? 5u : ai_ticks(game, 10.0f, 30.0f);
-        if (visible) {
-            enemy->wander_angle = target_angle + rng_range(&game->rng, -10.0f, 10.0f);
-            ai_set_motion(entity, enemy->wander_angle, 0.4f);
-            enemy->walk_ticks = ai_ticks(game, 40.0f, 10.0f);
-            enemy->alarm_ticks = enemy->walk_ticks;
-        } else if (ai_chance(game, 1u, 5u)) {
-            enemy->wander_angle = rng_range(&game->rng, 0.0f, 360.0f);
-            ai_motion_add(entity, enemy->wander_angle, 0.4f);
-            enemy->walk_ticks = ai_ticks(game, 10.0f, 15.0f);
-            enemy->alarm_ticks = (uint16_t)(enemy->walk_ticks + ai_ticks(game, 10.0f, 30.0f));
-        }
+        alarm_rat(game, entity, enemy, visible, target_angle, name);
     } else if (ai_is_spider(name)) {
-        enemy->alarm_ticks = ai_ticks(game, 20.0f, 10.0f);
-        enemy->rage = 0u; /* maxspeed 3 */
-        if (visible && distance < 96.0f) {
-            enemy->rage = 1u; /* maxspeed 5 */
-            enemy->wander_angle = target_angle + rng_range(&game->rng, -40.0f, 40.0f);
-            ai_set_motion(entity, enemy->wander_angle, 0.4f);
-            enemy->walk_ticks = ai_ticks(game, 15.0f, 5.0f);
-            enemy->alarm_ticks = (uint16_t)(enemy->walk_ticks + 5u);
-        } else if (ai_chance(game, 1u, 2u)) {
-            enemy->wander_angle = rng_range(&game->rng, 0.0f, 360.0f);
-            ai_motion_add(entity, enemy->wander_angle, 0.4f);
-            enemy->walk_ticks = ai_ticks(game, 10.0f, 10.0f);
-            enemy->alarm_ticks = (uint16_t)(enemy->walk_ticks + ai_ticks(game, 10.0f, 10.0f));
-        }
+        alarm_spider(game, entity, enemy, visible, distance, target_angle);
     } else if (strcmp(name, "Exploder") == 0) {
-        enemy->alarm_ticks = ai_ticks(game, 30.0f, 20.0f);
-        if (visible) {
-            const float speed = hypotf(entity->vx, entity->vy);
-            enemy->wander_angle = target_angle + rng_range(&game->rng, -10.0f, 10.0f);
-            ai_set_motion(entity, enemy->wander_angle, speed);
-        } else {
-            ai_motion_add(entity, rng_range(&game->rng, 0.0f, 360.0f), 0.5f);
-        }
+        alarm_exploder(game, entity, enemy, visible, target_angle);
     } else if (ai_is_crystal(name)) {
-        const bool lightning = strcmp(name, "LightningCrystal") == 0;
-        const bool inverted = strcmp(name, "InvLaserCrystal") == 0;
-        enemy->alarm_ticks = ai_ticks(game, lightning ? 20.0f : 30.0f, 10.0f);
-        if (!inverted) enemy->walk_ticks = 0u;
-        else if (!enemy->walk_ticks && ai_chance(game, 1u, 5u))
-            enemy->walk_ticks = 45u; /* alarm[3] teleport countdown */
-        if (visible && distance < 160.0f) {
-            if (lightning ? distance < 96.0f : distance > 64.0f) {
-                enemy->ammo = 4u;
-                enemy->fire_ticks = 1u;
-                enemy->aiming = 1u;
-                enemy->alarm2_ticks = lightning ? 20u : 30u;
-                enemy->gun_angle = target_angle;
-                enemy->alarm_ticks = ai_ticks(game, 90.0f, 10.0f);
-            } else if (lightning ? ai_chance(game, 1u, 2u) : ai_chance(game, 1u, 3u)) {
-                enemy->wander_angle = lightning ?
-                    target_angle + rng_range(&game->rng, -20.0f, 20.0f) : target_angle;
-            } else if (ai_chance(game, 1u, 2u)) {
-                enemy->wander_angle = target_angle + rng_range(&game->rng, 90.0f, 270.0f);
-            }
-        } else if (ai_chance(game, 1u, 3u)) {
-            enemy->wander_angle = rng_range(&game->rng, 0.0f, 360.0f);
-        }
+        alarm_crystal(game, enemy, visible, distance, target_angle, name);
     } else if (strcmp(name, "SnowTank") == 0 || strcmp(name, "GoldSnowTank") == 0) {
-        const bool gold = strcmp(name, "GoldSnowTank") == 0;
-        const float side = ai_chance(game, 1u, 2u) ? 1.0f : -1.0f;
-        enemy->alarm_ticks = ai_ticks(game, gold ? 15.0f : 40.0f, gold ? 5.0f : 30.0f);
-        enemy->variant = 0u; /* rest = 0 */
-        if (visible && (gold || distance < 240.0f)) {
-            const bool in_range = distance > 64.0f && (!gold || distance < 160.0f);
-            const bool attack = !enemy->ammo && ai_chance(game, 1u, gold ? 2u : 6u) && in_range;
-            if (attack) {
-                enemy->gun_angle = target_angle;
-                enemy->aiming = 1u;
-                enemy->fire_ticks = 1u;
-                enemy->ammo = 16u;
-                enemy->alarm2_ticks = gold ? 10u : 40u;
-            }
-            if (!gold)
-                enemy->wander_angle = target_angle +
-                    side * rng_range(&game->rng, 70.0f, 110.0f);
-            else if (attack)
-                enemy->wander_angle = target_angle + 70.0f +
-                    side * rng_range(&game->rng, 0.0f, 40.0f);
-            else
-                ai_motion_add(entity, rng_range(&game->rng, 0.0f, 360.0f), 0.5f);
-        } else {
-            ai_motion_add(entity, rng_range(&game->rng, 0.0f, 360.0f), 0.5f);
-        }
+        alarm_snow_tank(game, entity, enemy, visible, distance, target_angle, name);
     } else if (ai_is_guardian(name)) {
-        const bool just_fired = enemy->aiming != 0u;
-        enemy->aiming = 0u;
-        enemy->alarm_ticks = (uint16_t)(ai_ticks(game, 10.0f, 40.0f) + (just_fired ? 10u : 0u));
-        if (enemy->rage) {
-            ai_motion_add(entity, rng_range(&game->rng, 0.0f, 360.0f), 0.5f);
-        } else if (visible) {
-            const bool fire = ((distance > 96.0f && ai_chance(game, 2u, 3u)) ||
-                ai_chance(game, 1u, 3u)) && !just_fired;
-            enemy->wander_angle = target_angle + rng_range(&game->rng, -90.0f, 90.0f);
-            if (fire) {
-                const float gx = entity->x + (float)enemy->facing * 16.0f;
-                if (strcmp(name, "Guardian") == 0) {
-                    (void)spawn_enemy_projectile(game, gx, entity->y, target_angle,
-                        1.0f, 5.0f, 3.0f, 14u);
-                    (void)spawn_enemy_projectile(game, gx, entity->y, target_angle - 40.0f,
-                        2.0f, 5.0f, 3.0f, 14u);
-                    (void)spawn_enemy_projectile(game, gx, entity->y, target_angle + 40.0f,
-                        2.0f, 5.0f, 3.0f, 14u);
-                } else {
-                    (void)spawn_enemy_projectile(game, entity->x, entity->y,
-                        target_angle + rng_range(&game->rng, -4.0f, 4.0f),
-                        8.0f, 12.0f, 4.0f, 21u);
-                }
-                enemy->aiming = 1u;
-                enemy->fire_ticks = 12u;
-                enemy->alarm2_ticks = 12u;
-                enemy->alarm_ticks = 12u;
-            } else if (ai_chance(game, 1u, 2u)) {
-                enemy->rage = 1u; /* sprGuardianDisappear, 12 frames at 0.4 */
-                enemy->fire_ticks = 1u;
-                enemy->alarm2_ticks = 30u;
-                enemy->image_index = 0.0f;
-                enemy->alarm_ticks = (uint16_t)(enemy->alarm_ticks + 60u);
-            }
-        }
+        alarm_guardian(game, entity, enemy, visible, distance, target_angle, name);
     } else if (strcmp(name, "ExploGuardian") == 0) {
-        enemy->alarm_ticks = ai_ticks(game, 6.0f, 5.0f);
-        if (!enemy->rage) {
-            enemy->walk_ticks = (uint16_t)(enemy->alarm_ticks - 1u);
-            if (visible) {
-                enemy->wander_angle = target_angle + rng_range(&game->rng, -20.0f, 20.0f);
-                ai_motion_add(entity, enemy->wander_angle, 1.5f);
-            } else {
-                ai_motion_add(entity, rng_range(&game->rng, 0.0f, 360.0f), 0.5f);
-            }
-            if (distance <= 90.0f) {
-                enemy->rage = 1u;
-                enemy->fire_ticks = 1u;
-                enemy->alarm2_ticks = 60u;
-                enemy->walk_ticks = 0u;
-            }
-        }
+        alarm_explo_guardian(game, entity, enemy, visible, distance, target_angle);
     } else if (strcmp(name, "Raven") == 0) {
-        enemy->alarm_ticks = ai_ticks(game, 20.0f, 10.0f);
-        if (visible && distance > 64.0f) {
-            if (ai_chance(game, 1u, 6u)) {
-                enemy->ammo = 3u;
-                enemy->fire_ticks = 1u;
-                enemy->alarm2_ticks = 1u;
-                enemy->gun_angle = target_angle;
-                enemy->alarm_ticks = ai_ticks(game, 20.0f, 5.0f);
-            } else {
-                enemy->walk_ticks = ai_ticks(game, 20.0f, 10.0f);
-                enemy->gun_angle = target_angle;
-                if (ai_chance(game, 1u, 5u))
-                    ai_raven_flock(game, entity, enemy, player, true);
-            }
-        } else if (visible) {
-            enemy->wander_angle = target_angle + 180.0f + rng_range(&game->rng, -10.0f, 10.0f);
-            ai_set_motion(entity, enemy->wander_angle, 0.4f);
-            enemy->walk_ticks = ai_ticks(game, 40.0f, 10.0f);
-            enemy->gun_angle = target_angle;
-        } else if (ai_chance(game, 1u, 3u)) {
-            ai_wander(game, entity, enemy);
-        } else if ((entity->hp < (int16_t)enemy->max_hp || ai_chance(game, 1u, 50u)) &&
-            ai_chance(game, 1u, 2u)) {
-            ai_raven_lift(game, entity, enemy, player);
-            ai_raven_flock(game, entity, enemy, player, false);
-        }
+        alarm_raven(game, entity, enemy, player, visible, distance, target_angle);
     } else if (strcmp(name, "SnowBot") == 0) {
-        enemy->alarm_ticks = 40u;
-        enemy->melee_damage = 0.0f;
-        enemy->fire_ticks = 0u;
-        if (player && distance < 120.0f && ai_chance(game, 1u, 4u)) {
-            enemy->walk_ticks = 40u;
-            enemy->gun_angle = target_angle + rng_range(&game->rng, -15.0f, 15.0f);
-            enemy->melee_damage = 4.0f;
-            enemy->fire_ticks = 40u;
-        } else if (ai_chance(game, 1u, 5u)) {
-            enemy->gun_angle = rng_range(&game->rng, 0.0f, 360.0f);
-            enemy->walk_ticks = 30u;
-        }
+        alarm_snow_bot(game, enemy, player, distance, target_angle);
     } else if (strcmp(name, "SnowBotCar") == 0) {
-        /* A successful throw is left to the existing CarThrow branch. */
-        if (visible && enemy->ammo && distance < 160.0f && ai_chance(game, 1u, 3u))
-            return false;
-        enemy->alarm_ticks = 40u;
-        if (ai_chance(game, 1u, 5u)) {
-            enemy->gun_angle = rng_range(&game->rng, 0.0f, 360.0f);
-            enemy->walk_ticks = 30u;
-        }
+        if (alarm_snow_bot_car(game, enemy, visible, distance)) return false;
     } else if (strcmp(name, "PopoFreak") == 0) {
-        enemy->alarm_ticks = ai_ticks(game, 15.0f, 5.0f);
-        if (visible) {
-            enemy->walk_ticks = 20u;
-            enemy->wander_angle = target_angle + rng_range(&game->rng, -45.0f, 45.0f);
-            ai_motion_add(entity, enemy->wander_angle, 5.0f);
-            if (distance < 160.0f && distance > 64.0f && ai_chance(game, 2u, 3u)) {
-                enemy->gun_angle = target_angle + rng_range(&game->rng, -45.0f, 45.0f);
-                enemy->alarm_ticks = (uint16_t)(enemy->alarm_ticks + 30u);
-                enemy->alarm2_ticks = 15u;
-                enemy->walk_ticks = 6u;
-                enemy->ammo = 8u;
-                enemy->fire_ticks = 1u;
-            }
-        } else {
-            if (ai_chance(game, 1u, 4u)) enemy->walk_ticks = 20u;
-            enemy->wander_angle = rng_range(&game->rng, 0.0f, 360.0f);
-            ai_motion_add(entity, enemy->wander_angle, 3.0f);
-        }
-        enemy->body_angle = enemy->wander_angle; /* walkdir */
+        alarm_popo_freak(game, entity, enemy, visible, distance, target_angle);
     } else if (strcmp(name, "Necromancer") == 0) {
-        enemy->alarm_ticks = ai_ticks(game, 20.0f, 5.0f);
-        if (visible && ai_chance(game, 3u, 5u)) {
-            if (ai_chance(game, 2u, 3u)) {
-                enemy->wander_angle = target_angle + 180.0f +
-                    rng_range(&game->rng, -40.0f, 40.0f);
-                ai_motion_add(entity, enemy->wander_angle, 0.4f);
-                enemy->walk_ticks = ai_ticks(game, 40.0f, 10.0f);
-                enemy->alarm_ticks = enemy->walk_ticks;
-                enemy->gun_angle = enemy->wander_angle;
-            } else if (ai_revive_nearest(game, entity, enemy)) {
-                enemy->alarm_ticks = ai_ticks(game, 40.0f, 5.0f);
-            }
-        } else if (ai_chance(game, 3u, 4u)) {
-            if (ai_revive_nearest(game, entity, enemy))
-                enemy->alarm_ticks = ai_ticks(game, 15.0f, 5.0f);
-        } else if (ai_chance(game, 1u, 2u)) {
-            ai_wander(game, entity, enemy);
-        }
+        alarm_necromancer(game, entity, enemy, visible, target_angle);
     } else if (strcmp(name, "RatkingRage") == 0) {
-        enemy->alarm_ticks = ai_ticks(game, 30.0f, 10.0f);
-        if (player && distance < 100.0f) {
-            enemy->walk_ticks = ai_ticks(game, 40.0f, 10.0f);
-            enemy->wander_angle = target_angle + rng_range(&game->rng, -10.0f, 10.0f);
-            enemy->melee_damage = 4.0f;
-            ai_set_motion(entity, enemy->wander_angle, 0.4f);
-        }
+        alarm_ratking_rage(game, entity, enemy, player, distance, target_angle);
     } else if (strcmp(name, "SuperFireBaller") == 0) {
-        enemy->alarm_ticks = ai_ticks(game, 20.0f, 10.0f);
-        enemy->fire_ticks = 0u;
-        if (!visible) {
-            enemy->wander_angle = rng_range(&game->rng, 0.0f, 360.0f);
-            ai_motion_add(entity, enemy->wander_angle, 1.0f);
-        } else if (ai_chance(game, 1u, 5u)) {
-            /* random(5) >= 4: approach */
-            enemy->wander_angle = target_angle + rng_range(&game->rng, -10.0f, 10.0f);
-        } else {
-            unsigned speed;
-            enemy->wander_angle = target_angle + 180.0f;
-            for (speed = 3u; speed <= 5u; ++speed)
-                (void)spawn_enemy_projectile(game, entity->x, entity->y,
-                    target_angle + rng_range(&game->rng, -6.0f, 6.0f),
-                    (float)speed, 3.0f, 3.0f, 13u);
-            enemy->gun_angle = target_angle;
-            enemy->fire_ticks = 8u;
-            enemy->alarm2_ticks = 8u;
-            enemy->alarm_ticks = 8u;
-        }
+        alarm_super_fire_baller(game, entity, enemy, visible && distance < 240.0f, target_angle);
     } else {
         return false;
     }

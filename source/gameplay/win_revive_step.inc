@@ -108,7 +108,7 @@ static void step_win(NtGame *game)
         nt_game_spawn_explosion_typed(game, game->win_x, game->win_y, NT_EXPLO_POPO);
         for (i = 0u; i < 4u; ++i)
             (void)queue_hostile_projectile(game, game->win_x + rng_range(&game->rng, -24.0f, 24.0f),
-                game->win_y + rng_range(&game->rng, -24.0f, 24.0f), 0.0f, 0.0f, 2.0f, 27u);
+                game->win_y + rng_range(&game->rng, -24.0f, 24.0f), 0.0f, 0.0f, 2.0f, NT_FOE_SHOT_BLUE_FIRE);
         game->win_state = NT_WIN_EXECUTE;
         game->win_ticks = 400u;
         break;
@@ -230,7 +230,9 @@ static void update_coop_revive(NtGame *game)
     reload[0] = &game->reload_frames; reload[1] = &game->partner.reload_frames;
     for (p = 0u; p < 2u; ++p) {
         NtEntity *me = e[p], *ally = e[1u - p];
-        if (me->hp > 0 || ally->hp <= 0) { game->ghost[p].active = 0u; continue; } /* nobody to revive it: that is game over */
+        /* A headless Chicken has 0 hp but has not fallen (Player/Step_0.gml:205). */
+        const bool headless[2] = {game->players[0].headless != 0u, game->partner.state.headless != 0u};
+        if (me->hp > 0 || headless[p] || (ally->hp <= 0 && !headless[1u - p])) { game->ghost[p].active = 0u; continue; } /* nobody to revive it: that is game over */
         if (!game->ghost[p].active) { /* just fell */
             game->ghost[p].active = 1u;
             game->ghost[p].timer = 300u;
@@ -295,7 +297,8 @@ static void apply_coop_shared_pickups(NtGame *game)
         unsigned total;
         if (!game->share_ammo[type]) continue;
         total = (unsigned)ammo[type] + game->share_ammo[type];
-        ammo[type] = (uint16_t)(total > nt_ammo_type_capacity[type] ? nt_ammo_type_capacity[type] : total);
+        ammo[type] = (uint16_t)(total > nt_game_ammo_cap(game, (uint8_t)type) ?
+            nt_game_ammo_cap(game, (uint8_t)type) : total);
         game->share_ammo[type] = 0u;
     }
     if (game->share_hp > 0 && other && other->hp > 0) {
@@ -327,6 +330,8 @@ static void game_step_impl(NtGame *game, NtGameInput input, const NtGameInput *p
     if (partner_input && input.pickup_pressed) (void)nt_game_pickup_nearest(game); /* co-op: the button travels with the input */
     step_core(game, input);
     if (partner_input) step_partner_turn(game, *partner_input);
+    if (game->team_down)
+        dead_melting_tick(game, input.ability_pressed, partner_input && partner_input->ability_pressed);
     if (game->share_hp || game->share_ammo[1] || game->share_ammo[2] || game->share_ammo[3] ||
         game->share_ammo[4] || game->share_ammo[5]) apply_coop_shared_pickups(game);
     update_coop_revive(game);
@@ -347,6 +352,7 @@ static void game_step_impl(NtGame *game, NtGameInput input, const NtGameInput *p
         nt_game_popup(game, NT_POPUP_LEVEL, 0u, (int)game->level); /* GameCont/Step_0.gml:49-58 */
     if (game->level > level_before) /* GameCont/Step_0.gml:73,94 */
         emit_sfx(game, game->level >= 10u ? NT_SND_sndLevelUltra : NT_SND_sndLevelUp, NT_SFX_PLAY);
+    update_flame_sounds(game);
     update_portal_sparks(game, game->portal_active && !game->sfx_portal_on);
     if (game->portal_active && !game->sfx_portal_on) {
         emit_sfx(game, game->current_area_id == 101 ? NT_SND_sndOasisPortal : NT_SND_sndPortalOpen, NT_SFX_PLAY);
@@ -357,7 +363,7 @@ static void game_step_impl(NtGame *game, NtGameInput input, const NtGameInput *p
         emit_sfx(game, NT_SND_sndPortalClose, NT_SFX_PLAY); /* Portal/Collision_Player.gml:32 */
         emit_sfx(game, NT_SND_sndPortalLoop, NT_SFX_STOP);
     }
-    step_win(game);
+    if (!game->team_down) step_win(game);
 }
 
 void nt_game_step(NtGame *game, NtGameInput input)

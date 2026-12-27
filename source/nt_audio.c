@@ -45,6 +45,8 @@ static float mixer_random(NtMixer *mixer, float max)
     return (float)(x >> 8) * (1.0f / 16777216.0f) * max;
 }
 
+#define NT_VOICE_MIN_TICKS 4u /* a one-shot is heard at least this long before its sound restarts */
+
 static int find_voice(const NtMixer *mixer, uint16_t id)
 {
     size_t i;
@@ -105,11 +107,22 @@ int nt_mixer_apply(NtMixer *mixer, const NtAudioSettings *settings, const NtSfxE
     } else {
         gain = settings->sfx * event->gain;
     }
+    if (slot >= 0 && !mixer->voices[slot].loop && event->mode != NT_SFX_LOOP) {
+        /* One instance per asset, but a weapon that fires every tick or two would restart its channel before
+           the DSP plays a single buffer (the Minigun was silent): those take turns over a few voices. */
+        size_t i;
+        slot = -1;
+        for (i = 0u; i < NT_AUDIO_SFX_VOICES && slot < 0; ++i) {
+            const NtVoice *v = &mixer->voices[i];
+            if (v->active && v->id == event->id && (!v->ticks || v->ticks >= NT_VOICE_MIN_TICKS)) slot = (int)i;
+        }
+    }
     if (slot < 0) slot = pick_voice(mixer);
     if (slot < 0) return -1;
     voice = &mixer->voices[slot];
     voice->id = event->id;
     voice->active = 1u;
+    voice->ticks = 0u;
     voice->loop = event->mode == NT_SFX_LOOP ? 1u : 0u;
     voice->on_emitter = (event->mode == NT_SFX_HIT || event->mode == NT_SFX_HIT_BIG ||
         event->mode == NT_SFX_LOOP) ? 0u : 1u;
@@ -121,6 +134,9 @@ int nt_mixer_apply(NtMixer *mixer, const NtAudioSettings *settings, const NtSfxE
 
 void nt_mixer_tick(NtMixer *mixer)
 {
+    size_t i;
+    for (i = 0u; mixer && i < NT_AUDIO_SFX_VOICES; ++i)
+        if (mixer->voices[i].ticks < 255u) ++mixer->voices[i].ticks;
     if (!mixer || mixer->mainvol >= 1.0f) return;
     mixer->mainvol += (1.0f - mixer->mainvol) * 0.4f;
     if (mixer->mainvol > 0.999f) mixer->mainvol = 1.0f;
@@ -198,6 +214,18 @@ static void area_tracks(int area, bool rogue, uint16_t *song, uint16_t *amb)
     }
 }
 
+/* MusCont/Alarm_11.gml:34-38: in a proto area the "b" song plays, where there is one (not the vault). */
+static uint16_t proto_song(uint16_t song)
+{
+    switch (song) {
+    case NT_SND_mus1: return NT_SND_mus1b;
+    case NT_SND_mus3: return NT_SND_mus3b;
+    case NT_SND_mus5: return NT_SND_mus5b;
+    case NT_SND_mus7: return NT_SND_mus7b;
+    default: return song;
+    }
+}
+
 /* MusCont/Alarm_2.gml:5-17. */
 static uint16_t boss_song(int area)
 {
@@ -267,6 +295,7 @@ void nt_music_step(NtMusicState *state, const NtMusicInput *input, NtSfxQueue *s
     }
 
     area_tracks(input->area, input->rogue != 0u, &song, &amb);
+    if (input->proto) song = proto_song(song);
     if (state->scene != NT_MUSIC_SCENE_GAME || state->area != input->area) {
         const bool same = state->scene == NT_MUSIC_SCENE_GAME && state->song == song;
         state->theme_ticks = 0u;

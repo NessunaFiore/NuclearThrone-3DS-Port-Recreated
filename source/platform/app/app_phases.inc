@@ -8,12 +8,14 @@ typedef struct NtApp {
     bool pending_weapon;
     bool pending_pickup;
     bool pending_ability;
+    u32 death_down; /* presses the death menu does not use */
     bool select_was_held;
     bool select_combo_used;
     bool quit_to_menu;
     unsigned fps;
     unsigned fps_frames;
     unsigned vsync_index;
+    u32 frame_vblank; /* screen refresh the last frame was due on */
     unsigned fps_min_5s;
     unsigned fps_max_5s;
     unsigned fps_sum_5s;
@@ -49,6 +51,7 @@ typedef struct NtApp {
 
 static void app_begin_frame(NtApp *app)
 {
+    version_check_step();
     rank_step();
     sync_profile();
     if (g_game.proto_chest_active) { /* the prop draws sprProtoChestOpen when "dead" */
@@ -63,11 +66,19 @@ static void app_begin_frame(NtApp *app)
         !g_debug_map_mode && !g_gallery_mode && !g_char_select_mode && !g_debug_run_mode;
     nt3ds_input_poll(&app->down, &app->held, &app->circle, &app->cstick, &app->touch);
     app->quit_to_menu = false;
-    if (g_paused || g_title_settings || g_stats_open) { /* menus: the Circle Pad moves like the D-Pad */
-        if (app->down & KEY_CPAD_UP) app->down |= KEY_DUP;
-        if (app->down & KEY_CPAD_DOWN) app->down |= KEY_DDOWN;
-        if (app->down & KEY_CPAD_LEFT) app->down |= KEY_DLEFT;
-        if (app->down & KEY_CPAD_RIGHT) app->down |= KEY_DRIGHT;
+    /* Menus: the Circle Pad moves like the D-Pad. Gameplay never reads D-Pad presses, except the debug
+       tools, which walking must not set off. Only the stronger axis counts, so a slanted push on the
+       character row does not also change the skin. */
+    if ((!g_debug_map_mode && !g_debug_run_mode) || g_paused || g_title_settings || g_stats_open ||
+        g_char_select_mode) {
+        const bool sideways = abs(app->circle.dx) > abs(app->circle.dy);
+        if (sideways) {
+            if (app->down & KEY_CPAD_LEFT) app->down |= KEY_DLEFT;
+            if (app->down & KEY_CPAD_RIGHT) app->down |= KEY_DRIGHT;
+        } else {
+            if (app->down & KEY_CPAD_UP) app->down |= KEY_DUP;
+            if (app->down & KEY_CPAD_DOWN) app->down |= KEY_DDOWN;
+        }
     }
     if (g_coop_link && !g_start_mode_confirmed) coop_end(); /* left the run: close the link */
     if (g_coop_alert && !g_coop_link) { /* the disconnect screen takes every input until A */
@@ -136,6 +147,8 @@ static void app_win_and_pause_input(NtApp *app)
             else if (app->down & KEY_START) pick = 1;
             if (pick == 0 && daily_over) pick = -1;
         }
+        /* dead Melting's last explosion: its button still works, unless the menu uses it */
+        app->death_down = app->down & ~(u32)(KEY_A | KEY_START | KEY_DUP | KEY_DDOWN | KEY_TOUCH);
         app->down = app->held = 0u;
         if (pick >= 0) {
             ui_sound(NT_SND_sndClick);
@@ -272,7 +285,8 @@ static void app_play_input(NtApp *app)
         app->raw_input.fire_held = (app->held & FIRE_KEYS) != 0;
         if (app->down & FIRE_KEYS) { app->raw_input.fire_pressed = true; app->pending_fire = true; }
         app->raw_input.active_skill_held = (app->held & ABILITY_KEYS) != 0;
-        if (app->down & ABILITY_KEYS) { app->raw_input.active_skill_pressed = true; app->pending_ability = true; }
+        if ((app->down | app->death_down) & ABILITY_KEYS) { app->raw_input.active_skill_pressed = true; app->pending_ability = true; }
+        app->death_down = 0u;
         if (app->down & PICKUP_KEY) {
             app->raw_input.pickup_pressed = true; app->pending_pickup = true;
         }
@@ -432,7 +446,7 @@ static void app_play_input(NtApp *app)
     }
 }
 
-static void app_menu_input(NtApp *app)
+static void gallery_input(NtApp *app)
 {
     if (g_gallery_mode) {
         if (app->down & KEY_B) {
@@ -497,6 +511,11 @@ static void app_menu_input(NtApp *app)
         }
         memset(&app->raw_input, 0, sizeof(app->raw_input));
     }
+}
+
+static void app_menu_input(NtApp *app)
+{
+    gallery_input(app);
     app->intent = nt_input_resolve(&app->raw_input, local_aim_degrees());
     if (g_coop_pending && g_char_select_mode) coop_pump(); /* the other console's packets arrive while this one is choosing */
     if (g_title_credits) { /* any button or touch skips, like the original */
@@ -579,6 +598,9 @@ static void app_menu_input(NtApp *app)
     } else if (!g_start_mode_confirmed && g_rk.phase != RK_OFF) {
         rank_input(app->down, &app->touch);
         app->pending_fire = app->pending_weapon = app->pending_pickup = app->pending_ability = false;
+    } else if (!g_start_mode_confirmed && g_update_open) {
+        update_input(app->down);
+        app->pending_fire = app->pending_weapon = app->pending_pickup = app->pending_ability = false;
     } else if (!g_start_mode_confirmed && g_coop_menu != COOP_OFF) {
         coop_menu_input(app->down, &app->touch);
         app->pending_fire = app->pending_weapon = app->pending_pickup = app->pending_ability = false;
@@ -586,18 +608,21 @@ static void app_menu_input(NtApp *app)
         mode_menu_input(app->down, &app->touch);
         app->pending_fire = app->pending_weapon = app->pending_pickup = app->pending_ability = false;
     } else if (!g_start_mode_confirmed) {
-        static bool stick_held;
-        const bool stick = app->circle.dy > 60 || app->circle.dy < -60;
         int move = 0, chosen = -1;
         if (g_selftest_ticks) {
             --g_selftest_ticks;
             if (app->down & (KEY_B | KEY_A)) g_selftest_ticks = 0u;
         } else if (g_title_open && (app->down & KEY_SELECT)) replay_selftest_start();
-        if ((app->down & KEY_DUP) || (stick && !stick_held && app->circle.dy > 60)) move = -1;
-        else if ((app->down & KEY_DDOWN) || (stick && !stick_held && app->circle.dy < -60)) move = 1;
-        stick_held = stick;
+        if (app->down & KEY_DUP) move = -1;
+        else if (app->down & KEY_DDOWN) move = 1;
         if (move) {
-            g_start_mode_cursor = (unsigned)nt_title_menu_move((NtTitleItem)g_start_mode_cursor, move);
+            const NtTitleItem at = (NtTitleItem)g_start_mode_cursor;
+            if (update_offered() && ((at == NT_TITLE_STATS && move > 0) || (at == NT_TITLE_DEBUG_RUN && move < 0)))
+                g_start_mode_cursor = NT_TITLE_UPDATE;
+            else if (at == NT_TITLE_UPDATE)
+                g_start_mode_cursor = move > 0 ? NT_TITLE_DEBUG_RUN : NT_TITLE_STATS;
+            else
+                g_start_mode_cursor = (unsigned)nt_title_menu_move(at, move);
             if (g_title_open) ui_sound(NT_SND_sndHover);
         }
         if (app->down & KEY_TOUCH) {
@@ -611,6 +636,9 @@ static void app_menu_input(NtApp *app)
                 else if (row == 1u) chosen = NT_TITLE_COOP;
                 else if (row == 2u) chosen = NT_TITLE_SETTINGS;
                 else if (row == 3u) chosen = NT_TITLE_STATS;
+            } else if (update_offered() && tx >= 40.0f && tx < 280.0f && ty >= TITLE_UPDATE_Y - TITLE_ROW_H * 0.5f &&
+                       ty < TITLE_UPDATE_Y + TITLE_ROW_H * 0.5f) {
+                chosen = NT_TITLE_UPDATE;
             }
             if (chosen >= 0 && g_title_open) g_start_mode_cursor = (unsigned)chosen;
         } else if (app->intent.fire_pressed && !(app->held & KEY_TOUCH)) {
@@ -626,7 +654,9 @@ static void app_menu_input(NtApp *app)
         }
         if (chosen >= 0)
             nt_sfx_push(&g_game.sfx, NT_SND_sndClick, NT_SFX_PLAY, 0.0f, 1.0f, 0.0f);
-        if (chosen == NT_TITLE_SETTINGS) {
+        if (chosen == NT_TITLE_UPDATE) {
+            update_open();
+        } else if (chosen == NT_TITLE_SETTINGS) {
             g_title_settings = true;
             g_menu_page = MENU_MAIN;
             g_menu_row = 0u;
@@ -768,6 +798,8 @@ static void app_selection_input(NtApp *app)
         const unsigned n = g_game.crown_offer_count;
         if (app->down & (KEY_LEFT | KEY_UP | KEY_L)) g_mutation_cursor = (g_mutation_cursor + n - 1u) % n;
         if (app->down & (KEY_RIGHT | KEY_DOWN | KEY_R)) g_mutation_cursor = (g_mutation_cursor + 1u) % n;
+        if (n > 1u && (app->down & (KEY_LEFT | KEY_UP | KEY_L | KEY_RIGHT | KEY_DOWN | KEY_R)))
+            ui_sound(NT_SND_sndHover);
         if (app->down & KEY_A) {
             coop_choose(true, (uint8_t)(g_mutation_cursor % n));
             g_mutation_cursor = 0u;
@@ -784,6 +816,7 @@ static void app_selection_input(NtApp *app)
                     g_mutation_cursor = 0u;
                 } else {
                     g_mutation_cursor = ci;
+                    ui_sound(NT_SND_sndHover);
                 }
                 break;
             }
@@ -797,6 +830,8 @@ static void app_selection_input(NtApp *app)
         const bool is_ultra = g_game.ultra_screen_active != 0u;
         if (app->down & (KEY_LEFT | KEY_UP | KEY_L)) g_mutation_cursor = (g_mutation_cursor + n - 1u) % n;
         if (app->down & (KEY_RIGHT | KEY_DOWN | KEY_R)) g_mutation_cursor = (g_mutation_cursor + 1u) % n;
+        if (n > 1u && (app->down & (KEY_LEFT | KEY_UP | KEY_L | KEY_RIGHT | KEY_DOWN | KEY_R)))
+            ui_sound(NT_SND_sndHover);
         if (app->down & KEY_A) {
             coop_choose(false, (uint8_t)(g_mutation_cursor % n));
             g_mutation_cursor = 0u;
@@ -815,6 +850,7 @@ static void app_selection_input(NtApp *app)
                             g_mutation_cursor = 0u;
                         } else {
                             g_mutation_cursor = bi;
+                            ui_sound(NT_SND_sndHover);
                         }
                         break;
                     }
@@ -823,6 +859,513 @@ static void app_selection_input(NtApp *app)
         }
         g_logic_accum_ticks = 0;
         app->pending_fire = false; app->pending_weapon = false; app->pending_ability = false; app->pending_pickup = false;
+    }
+}
+
+/* Advances the simulation one tick. True when this console has to wait. */
+static bool step_game_tick(NtApp *app, const bool takes_input)
+{
+    if (g_coop_link) {
+        uint8_t pk[NT_COOP_PACKET_MAX];
+        size_t pn;
+        bool stepped;
+        coop_pump_run();
+        if (g_coop.desynced || g_loading_frames) { /* wait for the resync (coop_watch) or its level */
+            g_logic_accum_ticks = 0;
+            return true;
+        }
+        stepped = nt_coop_try_step(&g_coop, &g_game, app->game_input); /* waits when the peer's input is late */
+        if (stepped) {
+            unsigned who;
+            for (who = 0u; who < 2u; ++who) { /* the routes act for the player who pressed, on both consoles */
+                if (!g_coop.step_pickup[who]) continue;
+                if (who == 1u) nt_game_partner_enter(&g_game);
+                run_pickup_routes();
+                if (who == 1u) nt_game_partner_leave(&g_game);
+            }
+        }
+        pn = nt_coop_make_packet(&g_coop, pk);
+        if (pn) (void)nt_link_send(pk, pn);
+        if (g_coop.desynced) { /* coop_watch resyncs the two runs */
+            diagnostic_checkpoint("coop-desync");
+            {
+                FILE *log = fopen(NT3DS_LOG, "a"); /* when it happened, to find the cause */
+                if (log) {
+                    fprintf(log, "coop: role=%u tick=%lu waits=%lu %s\n", (unsigned)g_coop.role,
+                        (unsigned long)g_coop.tick, (unsigned long)g_coop.stall_ticks,
+                        g_coop_online ? nt_link_trace() : "local");
+                    fclose(log);
+                }
+            }
+            g_logic_accum_ticks = 0;
+            return true;
+        }
+        /* No tick was simulated, so nothing else may move either: props, statues and generators live here and
+           each console waits at different moments (this is what made the two runs drift apart). */
+        if (!stepped) {
+            if (takes_input) /* the presses are already on their way */
+                app->pending_fire = app->pending_weapon = app->pending_pickup = app->pending_ability = false;
+            if (g_logic_accum_ticks > 3u * LOGIC_TICK_TICKS) g_logic_accum_ticks = 3u * LOGIC_TICK_TICKS;
+            return true;
+        }
+    } else if (g_game.active_player_count > 1u) /* scripted partner (debug file) */
+        nt_game_step2(&g_game, app->game_input, nt_replay_script_input((uint32_t)g_game.run_ticks));
+    else nt_game_step(&g_game, app->game_input);
+    return false;
+}
+
+/* In a loop the Throne generators have less health. */
+static void weaken_loop_generators(void)
+{
+    if (g_game.throne_active && g_game.want_boss_loops && !g_world_props.throne_generators_active) {
+        size_t gi;
+        for (gi = 0u; gi < NT_WORLD_PROP_CAPACITY; ++gi) {
+            NtWorldProp *gp = &g_world_props.prop_storage[gi];
+            if (g_world_props.prop_used[gi] && gp->def && gp->hp > 50 &&
+                strcmp(gp->def->name, "BigGeneratorInactive") == 0) gp->hp = 50;
+        }
+    }
+}
+
+/* Statues broken by an explosion or a portal. */
+static void break_throne_statues(void)
+{
+    while (g_game.statue_break_count) { /* nearest ThroneStatue in range */
+        const unsigned rq = --g_game.statue_break_count;
+        const float half = -g_game.statue_break[rq].r; /* PortalClear box when positive */
+        float best = g_game.statue_break[rq].r;
+        size_t si, found = NT_WORLD_PROP_CAPACITY;
+        for (si = 0u; si < NT_WORLD_PROP_CAPACITY; ++si) {
+            const NtWorldProp *sp = &g_world_props.prop_storage[si];
+            float d;
+            if (!g_world_props.prop_used[si] || !sp->def || sp->dead ||
+                strcmp(sp->def->name, "ThroneStatue") != 0) continue;
+            if (half > 0.0f) { /* mskThroneStatue: -8..7 x -18..13 */
+                NtWorldProp *st = &g_world_props.prop_storage[si];
+                if (st->x + 8.0f <= g_game.statue_break[rq].x - half || st->x - 8.0f >= g_game.statue_break[rq].x + half ||
+                    st->y + 14.0f <= g_game.statue_break[rq].y - half || st->y - 18.0f >= g_game.statue_break[rq].y + half)
+                    continue;
+                st->dead = true;
+                st->hp = 0;
+                st->anim_index = 0.0f;
+                nt_game_on_throne_statue_destroyed(&g_game, st->x, st->y);
+                continue;
+            }
+            d = hypotf(sp->x - g_game.statue_break[rq].x, sp->y - g_game.statue_break[rq].y);
+            if (d <= best) { best = d; found = si; }
+        }
+        if (found < NT_WORLD_PROP_CAPACITY) {
+            NtWorldProp *sp = &g_world_props.prop_storage[found];
+            sp->dead = true;
+            sp->hp = 0;
+            sp->anim_index = 0.0f;
+            nt_game_on_throne_statue_destroyed(&g_game, sp->x, sp->y);
+        }
+    }
+}
+
+static void report_broken_generators(void)
+{
+    if (g_game.current_area_id == 7 && g_game.throne_active) {
+        size_t gi;
+        unsigned broken = 0u;
+        for (gi = 0u; gi < NT_WORLD_PROP_CAPACITY; ++gi) {
+            const NtWorldProp *gp = &g_world_props.prop_storage[gi];
+            if (!g_world_props.prop_used[gi] || !gp->def || !gp->dead ||
+                strcmp(gp->def->name, "BigGeneratorInactive") != 0) continue;
+            if (++broken > g_game.throne_generators_broken)
+                nt_game_on_throne_generator_destroyed_at(&g_game, gp->x, gp->y);
+        }
+    }
+}
+
+static void watch_cuz_tv(void)
+{
+    if (g_game.cuz_active && !g_game.cuz_crying) {
+        size_t pti;
+        for (pti = 0u; pti < NT_WORLD_PROP_CAPACITY; ++pti) {
+            const NtWorldProp *wp = &g_world_props.prop_storage[pti];
+            if (g_world_props.prop_used[pti] && wp->def && wp->dead &&
+                strcmp(wp->def->name, "VenuzTV") == 0) {
+                nt_game_trigger_secret_event(&g_game, NT_SEVENT_VENUZ_TV, wp->x, wp->y);
+                break;
+            }
+        }
+    }
+}
+
+static void push_players_from_props(void)
+{
+    {
+        unsigned who;
+        for (who = 0u; who < (g_game.active_player_count > 1u ? 2u : 1u); ++who) { /* the partner is pushed by props too */
+            const NtEntity *pp;
+            float touching[8][2];
+            if (who == 1u) nt_game_partner_enter(&g_game);
+            pp = nt_game_player(&g_game);
+            if (pp) {
+                const size_t n = nt_world_props_touching_box(&g_world_props,
+                    pp->x - nt_player_mask_extents[0], pp->y - nt_player_mask_extents[2],
+                    pp->x + nt_player_mask_extents[1], pp->y + nt_player_mask_extents[3], touching, 8u);
+                if (n) nt_game_push_player_from_props(&g_game, (const float (*)[2])touching, n);
+            }
+            if (who == 1u) nt_game_partner_leave(&g_game);
+        }
+    }
+}
+
+static void step_desk_messenger(void)
+{
+    {
+        const NtWorldProp *seen = find_world_prop("LastIntro", NULL);
+        const NtEntity *viewer = nt_game_player(&g_game);
+        if (g_game.win_state == NT_WIN_EPILOGUE)
+            g_desk_seen = g_game.win_ticks < NT_EPI_DESK_TURN ? 0u :
+                (uint16_t)(30u + g_game.win_ticks - NT_EPI_DESK_TURN);
+        else if (!seen || seen->dead) g_desk_seen = 0u;
+        else if (viewer && g_desk_seen < 60000u && fabsf(seen->x - viewer->x) < 180.0f &&
+            fabsf(seen->y - viewer->y) < 100.0f) {
+            if (++g_desk_seen == 38u) /* LastIntro/Alarm_3 */
+                nt_sfx_push(&g_game.sfx, NT_SND_sndPutDownPad, NT_SFX_PLAY, 0.0f, 1.0f, 0.0f);
+        }
+    }
+}
+
+static void crush_throne_statues(void)
+{
+    if (g_game.throne_active) { /* ThroneStatue/Step_1.gml: only the ones it touches */
+        size_t ti;
+        for (ti = 0u; ti < NT_WORLD_PROP_CAPACITY; ++ti) {
+            NtWorldProp *st = &g_world_props.prop_storage[ti];
+            if (!g_world_props.prop_used[ti] || !st->def || st->dead ||
+                strcmp(st->def->name, "ThroneStatue") != 0 ||
+                !nt_game_throne_touches(&g_game, st->x, st->y)) continue;
+            st->hp = 0;
+            st->dead = true;
+            st->anim_index = 0.0f;
+            nt_game_trigger_secret_event(&g_game, NT_SEVENT_THRONE_STATUE, st->x, st->y);
+        }
+    }
+}
+
+static void release_vault_statues(void)
+{
+    if (g_game.current_area_id == 100) {
+        /* VaultStatue/Destroy_0.gml: one broken (or the crown taken) brings them all down,
+           each with its CrownGuardian, and the pickup is gone. hp -1 marks a released one. */
+        size_t vi;
+        bool broken = !g_game.vault_pickup_active;
+        for (vi = 0u; vi < NT_WORLD_PROP_CAPACITY; ++vi) {
+            const NtWorldProp *st = &g_world_props.prop_storage[vi];
+            if (g_world_props.prop_used[vi] && st->def && st->dead &&
+                strcmp(st->def->name, "VaultStatue") == 0) broken = true;
+        }
+        for (vi = 0u; broken && vi < NT_WORLD_PROP_CAPACITY; ++vi) {
+            NtWorldProp *st = &g_world_props.prop_storage[vi];
+            if (!g_world_props.prop_used[vi] || !st->def || st->hp == -1 ||
+                strcmp(st->def->name, "VaultStatue") != 0) continue;
+            if (!st->dead) st->anim_index = 0.0f;
+            st->dead = true;
+            st->hp = -1;
+            nt_game_release_vault_guardian(&g_game, st->x, st->y);
+            g_game.vault_pickup_active = 0u;
+        }
+    }
+}
+
+/* Trap: the flamethrower block turns between left/right and up/down. */
+static void step_fire_traps(void)
+{
+    if ((!g_debug_map_mode || (!g_debug_props_mode && g_game.debug_enemy_name &&
+        strcmp(g_game.debug_enemy_name, "Trap") == 0)) &&
+        g_world_tiles_ready && !g_game.portal_active) {
+        size_t ti;
+        for (ti = 0; ti < NT_WORLD_PROP_CAPACITY; ++ti) {
+            NtWorldProp *tp = &g_world_props.prop_storage[ti];
+            int sx, sy;
+            if (!g_world_props.prop_used[ti] || !tp->def || tp->dead) continue;
+            if (strcmp(tp->def->name, "Trap") != 0) continue;
+            sx = (int)floorf(tp->x / 16.0f);
+            sy = (int)floorf(tp->y / 16.0f);
+            if (!nt_world_sub_is_wall(&g_world_tiles, sx, sy)) {
+                /* Trap/Step_0.gml:27: destroy Trap if its 16x16 wall was blown up! */
+                NtHandle h = { (uint16_t)ti, g_world_props.prop_generations[ti] };
+                (void)nt_pool_release(&g_world_props.prop_pool, h);
+                continue;
+            }
+            if (tp->trap_alarm > 0u) {
+                --tp->trap_alarm;
+            } else {
+                tp->trap_side = (uint8_t)(!tp->trap_side);
+                tp->trap_alarm = 90u; /* Trap/Alarm_0.gml:3 */
+                tp->trap_fire = 45u;  /* Trap/Alarm_0.gml:4 */
+                nt_sfx_push(&g_game.sfx, NT_SND_sndFiretrap, NT_SFX_PLAY, 0.0f, 1.0f, 0.0f); /* :3 */
+            }
+            if (tp->trap_fire > 0u) {
+                /* Trap/Step_0.gml:4-22: fire TrapFire from exact GML nozzle offsets */
+                if ((tp->trap_fire & 1u) == 0u) {
+                    if (tp->trap_side) {
+                        if (!nt_world_sub_is_wall(&g_world_tiles, sx - 1, sy))
+                            nt_game_spawn_trap_fire(&g_game, tp->x - 6.0f, tp->y + 5.0f, 180.0f);
+                        if (!nt_world_sub_is_wall(&g_world_tiles, sx + 1, sy))
+                            nt_game_spawn_trap_fire(&g_game, tp->x + 22.0f, tp->y + 5.0f, 0.0f);
+                    } else {
+                        if (!nt_world_sub_is_wall(&g_world_tiles, sx, sy - 1))
+                            nt_game_spawn_trap_fire(&g_game, tp->x + 8.0f, tp->y - 6.0f, 90.0f);
+                        if (!nt_world_sub_is_wall(&g_world_tiles, sx, sy + 1))
+                            nt_game_spawn_trap_fire(&g_game, tp->x + 8.0f, tp->y + 22.0f, 270.0f);
+                    }
+                }
+                --tp->trap_fire;
+            }
+        }
+    }
+}
+
+static void give_cars_to_snowbots(void)
+{
+    {
+        size_t ci;
+        for (ci = 0; ci < NT_WORLD_PROP_CAPACITY; ++ci) {
+            NtWorldProp *cp;
+            if (!g_world_props.prop_used[ci]) continue;
+            cp = &g_world_props.prop_storage[ci];
+            if (!cp->def || cp->dead) continue;
+            if (strcmp(cp->def->name, "Car") != 0 &&
+                strcmp(cp->def->name, "FrozenCar") != 0) continue;
+            if (nt_game_try_snowbot_pickup_car(&g_game, cp->x, cp->y, 18.0f,
+                    strcmp(cp->def->name, "Car") == 0)) {
+                NtHandle h;
+                h.index = (uint16_t)ci;
+                h.generation = g_world_props.prop_generations[ci];
+                (void)nt_pool_release(&g_world_props.prop_pool, h);
+            }
+        }
+    }
+}
+
+/* What a prop broken by a shot leaves. */
+static void drop_from_broken_prop(size_t pi, NtPropHitResult hr)
+{
+    if (hr.destroyed) {
+        if (hr.raddrop > 0u) {
+            (void)nt_game_spawn_rads(&g_game, hr.x, hr.y, hr.raddrop);
+        }
+        if (hr.fx == NT_PROP_FX_DROP_PIZZA_HP) {
+            if (((g_level_seed ^ (uint32_t)hr.x) % 5u) == 0u)
+                (void)nt_game_add_pickup(&g_game, NT_PICKUP_HEALTH, hr.x, hr.y, 12.0f, 0u, 2);
+        } else if (hr.fx == NT_PROP_FX_DROP_COCOON) {
+            /* Cocoon/Destroy_0.gml:1-2: 1/3 Gator, else scrDrop(30, 0) (30% drop, 70% nothing) */
+            uint32_t roll = (g_level_seed ^ (uint32_t)hr.x ^ ((uint32_t)pi << 8));
+            if ((roll % 3u) == 0u) {
+                (void)nt_game_spawn_enemy(&g_game, "Gator", hr.x, hr.y, g_level_seed ^ (uint32_t)pi);
+            } else if (((roll / 3u) % 10u) < 3u) {
+                (void)nt_game_add_pickup(&g_game, NT_PICKUP_AMMO, hr.x, hr.y, 12.0f, 0u, 8);
+            }
+        } else if (hr.fx == NT_PROP_FX_SPAWN_FREAKS) {
+            unsigned fi;
+            for (fi = 0; fi < 3u; ++fi)
+                (void)nt_game_spawn_enemy(&g_game, "Freak",
+                    hr.x + (float)((int)fi - 1) * 10.0f, hr.y, g_level_seed + fi);
+        } else if (hr.fx == NT_PROP_FX_EXPLOSION) {
+            nt_game_spawn_explosion(&g_game, hr.x, hr.y, 32.0f, 10.0f, 0u);
+        } else if (hr.fx == NT_PROP_FX_GREEN_EXPLOSION) {
+            nt_game_spawn_explosion(&g_game, hr.x, hr.y, 32.0f, 10.0f, 1u);
+            if (hr.raddrop == 5u) nt_game_spawn_generator_flames(&g_game, hr.x, hr.y);
+        } else if (hr.fx == NT_PROP_FX_TOXIC_GAS) {
+            nt_game_spawn_explosion(&g_game, hr.x, hr.y, 28.0f, 8.0f, 3u);
+        } else if (hr.fx == NT_PROP_FX_WATER_MINE) {
+            nt_game_water_mine(&g_game, hr.x, hr.y);
+        } else if (hr.fx == NT_PROP_FX_SPAWN_SNOWBANDITS) {
+            unsigned bi;
+            for (bi = 0; bi < 3u; ++bi)
+                (void)nt_game_spawn_enemy(&g_game, "Bandit",
+                    hr.x + (float)((int)bi - 1) * 12.0f, hr.y, g_level_seed + bi);
+        }
+    }
+}
+
+static void hit_props_with_shots(void)
+{
+    {
+        size_t pi;
+        for (pi = 0; pi < NT_GAME_PROJECTILE_CAPACITY; ++pi) {
+            NtGameProjectile *pr;
+            float rad;
+            int32_t dmg;
+            NtPropHitResult hr;
+            if (!g_game.projectile_used[pi]) continue;
+            pr = &g_game.projectile_storage[pi];
+            if (pr->fading) continue;
+            if (!pr->hostile && pr->grenade && (pr->special_kind == NT_SHOT_STICKY_GRENADE || pr->special_kind == NT_SHOT_TOXIC)) {
+                size_t gi; /* a sticky grenade stops on a prop and waits for its fuse */
+                if (pr->stick != NT_STICK_NONE) continue;
+                for (gi = 0; gi < NT_WORLD_PROP_CAPACITY; ++gi) {
+                    const NtWorldProp *gp = &g_world_props.prop_storage[gi];
+                    if (!g_world_props.prop_used[gi] || !gp->def || gp->dead ||
+                        hypotf(gp->x - pr->x, gp->y - pr->y) > 12.0f) continue;
+                    pr->vx = pr->vy = 0.0f;
+                    pr->stick = NT_STICK_WALL;
+                    nt_sfx_push(&g_game.sfx, NT_SND_sndGrenadeStickWall, NT_SFX_PLAY, 0.0f, 1.0f, 0.0f);
+                    break;
+                }
+                continue;
+            }
+            const bool flame = !pr->hostile && pr->special_kind == NT_SHOT_FLAME;
+            rad = pr->area_effect ? pr->effect_radius : (pr->slash ? 14.0f : 5.0f);
+            dmg = (int32_t)(pr->damage > 1.0f ? pr->damage : 1.0f);
+            /* ProtoStatue (X-2): player projectiles open & destroy charged statue -> green ProtoPortal to 100 Vault! */
+            if (!pr->hostile && g_game.proto_statue_active &&
+                !((pr->slash || pr->area_effect || pr->bolt) && g_game.proto_statue_hurt)) {
+                if (nt_game_damage_proto_statue(&g_game, pr->x, pr->y, rad, (float)dmg) &&
+                    !pr->slash && !pr->area_effect && !pr->bolt) {
+                    (void)nt_game_trigger_projectile_impact(&g_game, pi);
+                }
+            }
+            /* CarVenus/Collision_Shank.gml: a screwdriver hit turns the car into CarVenusFixed. */
+            if (pr->slash && !pr->hostile && g_game.venus_car_active && !g_game.venus_car_repaired &&
+                nt_game_current_weapon_can_fix(&g_game) &&
+                nt_game_repair_venus_car(&g_game, pr->x, pr->y, rad)) {
+                NtHandle car;
+                if (find_world_prop("CarVenus", &car))
+                    (void)nt_pool_release(&g_world_props.prop_pool, car);
+            }
+            /* Bullets are spent on the hit; what stays alive waits out the i-frames. */
+            g_world_props.respect_inframes = pr->slash || pr->area_effect || pr->bolt || flame;
+            g_world_props.hostile_source = pr->hostile;
+            nt_world_props_push_cars(&g_world_props, pr->x, pr->y, rad, pr->vx, pr->vy);
+            hr = nt_world_props_damage_circle(&g_world_props, pr->x, pr->y, rad, dmg,
+                g_level_seed ^ (uint32_t)pi);
+            g_world_props.respect_inframes = false;
+            g_world_props.hostile_source = false;
+            if (hr.hit) {
+                if (!pr->slash && !pr->area_effect && !pr->bolt && !flame) {
+                    /* Rev 4 Etapa E: preserve full weapon Destroy_0 effect (explosion/split/meat) on prop hit! */
+                    (void)nt_game_trigger_projectile_impact(&g_game, pi);
+                }
+                drop_from_broken_prop(pi, hr);
+            }
+        }
+    }
+}
+
+static void shock_props_near_portal(void)
+{
+    if (g_game.portal_shock_pending) {
+        unsigned k;
+        const float psx = g_game.portal_shock_x, psy = g_game.portal_shock_y;
+        g_game.portal_shock_pending = 0u;
+        for (k = 0; k < NT_WORLD_PROP_CAPACITY; ++k) {
+            NtPropHitResult hr = nt_world_props_damage_box(&g_world_props, psx, psy, 72.0f,
+                g_level_seed ^ (0x540C0000u + k));
+            if (!hr.hit) break;
+            if (hr.destroyed) {
+                if (hr.fx == NT_PROP_FX_EXPLOSION) nt_game_spawn_explosion(&g_game, hr.x, hr.y, 24.0f, 5.0f, 0u);
+                else if (hr.fx == NT_PROP_FX_GREEN_EXPLOSION) {
+                    nt_game_spawn_explosion(&g_game, hr.x, hr.y, 24.0f, 12.0f, 1u);
+                    if (hr.raddrop == 5u) nt_game_spawn_generator_flames(&g_game, hr.x, hr.y);
+                }
+                else if (hr.fx == NT_PROP_FX_TOXIC_GAS) nt_game_spawn_explosion(&g_game, hr.x, hr.y, 24.0f, 5.0f, 3u);
+                else if (hr.fx == NT_PROP_FX_WATER_MINE) nt_game_water_mine(&g_game, hr.x, hr.y);
+            }
+        }
+    }
+}
+
+static void hit_props_with_beams(void)
+{
+    if (g_game.beam_prop_count) {
+        unsigned b;
+        for (b = 0u; b < g_game.beam_prop_count; ++b) {
+            float hit[6][2];
+            size_t h;
+            const size_t n = nt_world_props_beam_targets(&g_world_props, g_game.beam_props[b].x0,
+                g_game.beam_props[b].y0, g_game.beam_props[b].x1, g_game.beam_props[b].y1,
+                g_game.beam_props[b].r, hit, 6u);
+            for (h = 0u; h < n; ++h) {
+                NtPropHitResult hr;
+                g_world_props.respect_inframes = true; /* scr_can_hit: nexthurt of the prop */
+                hr = nt_world_props_damage_circle(&g_world_props, hit[h][0], hit[h][1], 0.5f,
+                    g_game.beam_props[b].dmg, g_level_seed ^ (0xBEA40000u + b * 8u + (unsigned)h));
+                g_world_props.respect_inframes = false;
+                if (!hr.hit || !hr.destroyed) continue;
+                if (hr.raddrop > 0u) (void)nt_game_spawn_rads(&g_game, hr.x, hr.y, hr.raddrop);
+                if (hr.fx == NT_PROP_FX_EXPLOSION) nt_game_spawn_explosion(&g_game, hr.x, hr.y, 32.0f, 10.0f, 0u);
+                else if (hr.fx == NT_PROP_FX_GREEN_EXPLOSION) {
+                    nt_game_spawn_explosion(&g_game, hr.x, hr.y, 32.0f, 10.0f, 1u);
+                    if (hr.raddrop == 5u) nt_game_spawn_generator_flames(&g_game, hr.x, hr.y);
+                } else if (hr.fx == NT_PROP_FX_TOXIC_GAS) nt_game_spawn_explosion(&g_game, hr.x, hr.y, 28.0f, 8.0f, 3u);
+                else if (hr.fx == NT_PROP_FX_WATER_MINE) nt_game_spawn_explosion(&g_game, hr.x, hr.y, 28.0f, 8.0f, 4u);
+                else if (hr.fx == NT_PROP_FX_DROP_PIZZA_HP && ((g_level_seed ^ (uint32_t)hr.x) % 5u) == 0u)
+                    (void)nt_game_add_pickup(&g_game, NT_PICKUP_HEALTH, hr.x, hr.y, 12.0f, 0u, 2);
+            }
+        }
+        g_game.beam_prop_count = 0u;
+    }
+}
+
+static void hit_props_with_explosion(void)
+{
+    if (g_game.explo_prop_pending) {
+        unsigned k;
+        const float epx = g_game.explo_prop_x, epy = g_game.explo_prop_y;
+        const float epr = g_game.explo_prop_rad;
+        const int32_t epd = (int32_t)(g_game.explo_prop_dmg > 1.0f ? g_game.explo_prop_dmg : 5.0f);
+        g_game.explo_prop_pending = 0u;
+        for (k = 0; k < 4u; ++k) {
+            NtPropHitResult hr = nt_world_props_damage_circle(&g_world_props, epx, epy, epr, epd,
+                g_level_seed ^ (0xE0C40000u + k));
+            if (!hr.hit) break;
+            if (hr.destroyed) {
+                if (hr.fx == NT_PROP_FX_EXPLOSION) nt_game_spawn_explosion_typed(&g_game, hr.x, hr.y, NT_EXPLO_NORMAL);
+                else if (hr.fx == NT_PROP_FX_GREEN_EXPLOSION) {
+                    nt_game_spawn_explosion_typed(&g_game, hr.x, hr.y, NT_EXPLO_GREEN);
+                    if (hr.raddrop == 5u) nt_game_spawn_generator_flames(&g_game, hr.x, hr.y);
+                }
+                else if (hr.fx == NT_PROP_FX_TOXIC_GAS) nt_game_spawn_explosion(&g_game, hr.x, hr.y, 24.0f, 5.0f, 3u);
+                else if (hr.fx == NT_PROP_FX_WATER_MINE) nt_game_water_mine(&g_game, hr.x, hr.y);
+            }
+        }
+    }
+}
+
+static void leave_level_if_ready(void)
+{
+    if (g_game.portal_transition_ready && !g_transition_pending && g_tutorial.active) {
+        tutorial_finish();
+    } else if (g_game.portal_transition_ready && !g_transition_pending) {
+        if (g_game.crown_points > 0u && !g_game.crown_screen_active && !g_game.mutation_screen_active) {
+            /* Prioridad A Etapa B: open Crown selection screen on leaving Crown Vault! */
+            (void)nt_game_begin_crown_screen(&g_game, (uint32_t)g_loops);
+            g_mutation_cursor = 0u;
+        } else if ((g_game.skillpoints > 0u || g_game.ultrapoints > 0u) && !g_game.mutation_screen_active && !g_game.crown_screen_active) {
+            /* Hito 7 / Rev 5: open LevCont mutation/ultra selection screen before next level! */
+            (void)nt_game_begin_mutation_screen(&g_game);
+            g_mutation_cursor = 0u;
+        } else if (!g_game.mutation_screen_active && !g_game.crown_screen_active) {
+            /* Always route through advance_world_after_portal() -> nt_game_resolve_next_stage()
+               so secret portals (100..107), Vault/Crib return, Cursed Caves, and loops work in every subarea! */
+            advance_world_after_portal();
+        }
+    }
+}
+
+static void step_player_walk_frame(void)
+{
+    {
+        const NtEntity *player = nt_game_player(&g_game);
+        const NtAreaAtlas *atlas = current_atlas();
+        if (player && (fabsf(player->vx) + fabsf(player->vy) > 0.05f) &&
+            atlas && atlas->player_walk_count) {
+            g_player_anim_accum += 0.4f; /* objects/Player/Create_0.gml:131 */
+            while (g_player_anim_accum >= 1.0f) {
+                g_player_anim_accum -= 1.0f;
+                g_player_walk_frame = (g_player_walk_frame + 1u) % atlas->player_walk_count;
+            }
+        } else {
+            g_player_walk_frame = 0;
+            g_player_anim_accum = 0.0f;
+        }
     }
 }
 
@@ -848,8 +1391,10 @@ static void app_simulate(NtApp *app)
         app->game_input.ability_pressed = app->pending_ability;
         app->game_input.ability_held = app->intent.active_skill_held;
         app->game_input.aim_valid = app->intent.aim_valid;
+        app->game_input.aim_manual = app->intent.aim_manual;
         app->game_input.aim_degrees = app->intent.aim_degrees;
         if (g_coop_link) coop_local_autoaim(&app->game_input);
+        app->game_input.aim_distance = local_aim_distance();
     }
     coop_watch();
     if (app->loop_tick >= app->previous_tick) g_logic_accum_ticks += app->loop_tick - app->previous_tick;
@@ -890,136 +1435,24 @@ static void app_simulate(NtApp *app)
                 app->pending_pickup = false;
             }
         }
-        if (g_coop_link) {
-            uint8_t pk[NT_COOP_PACKET_MAX];
-            size_t pn;
-            bool stepped;
-            coop_pump_run();
-            if (g_coop.desynced || g_loading_frames) { /* wait for the resync (coop_watch) or its level */
-                g_logic_accum_ticks = 0;
-                break;
-            }
-            stepped = nt_coop_try_step(&g_coop, &g_game, app->game_input); /* waits when the peer's input is late */
-            if (stepped) {
-                unsigned who;
-                for (who = 0u; who < 2u; ++who) { /* the routes act for the player who pressed, on both consoles */
-                    if (!g_coop.step_pickup[who]) continue;
-                    if (who == 1u) nt_game_partner_enter(&g_game);
-                    run_pickup_routes();
-                    if (who == 1u) nt_game_partner_leave(&g_game);
-                }
-            }
-            pn = nt_coop_make_packet(&g_coop, pk);
-            if (pn) (void)nt_link_send(pk, pn);
-            if (g_coop.desynced) { /* coop_watch resyncs the two runs */
-                diagnostic_checkpoint("coop-desync");
-                {
-                    FILE *log = fopen(NT3DS_LOG, "a"); /* when it happened, to find the cause */
-                    if (log) {
-                        fprintf(log, "coop: role=%u tick=%lu waits=%lu %s\n", (unsigned)g_coop.role,
-                            (unsigned long)g_coop.tick, (unsigned long)g_coop.stall_ticks,
-                            g_coop_online ? nt_link_trace() : "local");
-                        fclose(log);
-                    }
-                }
-                g_logic_accum_ticks = 0;
-                break;
-            }
-            /* No tick was simulated, so nothing else may move either: props, statues and generators live here and
-               each console waits at different moments (this is what made the two runs drift apart). */
-            if (!stepped) {
-                if (takes_input) /* the presses are already on their way */
-                    app->pending_fire = app->pending_weapon = app->pending_pickup = app->pending_ability = false;
-                if (g_logic_accum_ticks > 3u * LOGIC_TICK_TICKS) g_logic_accum_ticks = 3u * LOGIC_TICK_TICKS;
-                break;
-            }
-        } else if (g_game.active_player_count > 1u) /* scripted partner (debug file) */
-            nt_game_step2(&g_game, app->game_input, nt_replay_script_input((uint32_t)g_game.run_ticks));
-        else nt_game_step(&g_game, app->game_input);
+        if (step_game_tick(app, takes_input)) break;
         tutorial_frame(&app->game_input);
         start_boss_intro_if_any();
-        if (g_game.throne_active && g_game.want_boss_loops && !g_world_props.throne_generators_active) {
-            size_t gi;
-            for (gi = 0u; gi < NT_WORLD_PROP_CAPACITY; ++gi) {
-                NtWorldProp *gp = &g_world_props.prop_storage[gi];
-                if (g_world_props.prop_used[gi] && gp->def && gp->hp > 50 &&
-                    strcmp(gp->def->name, "BigGeneratorInactive") == 0) gp->hp = 50;
-            }
-        }
+        weaken_loop_generators();
         g_world_props.throne_generators_active = (g_game.throne_active != 0u);
-        while (g_game.statue_break_count) { /* nearest ThroneStatue in range */
-            const unsigned rq = --g_game.statue_break_count;
-            float best = g_game.statue_break[rq].r;
-            size_t si, found = NT_WORLD_PROP_CAPACITY;
-            for (si = 0u; si < NT_WORLD_PROP_CAPACITY; ++si) {
-                const NtWorldProp *sp = &g_world_props.prop_storage[si];
-                float d;
-                if (!g_world_props.prop_used[si] || !sp->def || sp->dead ||
-                    strcmp(sp->def->name, "ThroneStatue") != 0) continue;
-                d = hypotf(sp->x - g_game.statue_break[rq].x, sp->y - g_game.statue_break[rq].y);
-                if (d <= best) { best = d; found = si; }
-            }
-            if (found < NT_WORLD_PROP_CAPACITY) {
-                NtWorldProp *sp = &g_world_props.prop_storage[found];
-                sp->dead = true;
-                sp->hp = 0;
-                sp->anim_index = 0.0f;
-                nt_game_on_throne_statue_destroyed(&g_game, sp->x, sp->y);
-            }
-        }
-        if (g_game.current_area_id == 7 && g_game.throne_active) {
-            size_t gi;
-            unsigned broken = 0u;
-            for (gi = 0u; gi < NT_WORLD_PROP_CAPACITY; ++gi) {
-                const NtWorldProp *gp = &g_world_props.prop_storage[gi];
-                if (!g_world_props.prop_used[gi] || !gp->def || !gp->dead ||
-                    strcmp(gp->def->name, "BigGeneratorInactive") != 0) continue;
-                if (++broken > g_game.throne_generators_broken)
-                    nt_game_on_throne_generator_destroyed_at(&g_game, gp->x, gp->y);
-            }
-        }
-        if (g_game.cuz_active && !g_game.cuz_crying) {
-            size_t pti;
-            for (pti = 0u; pti < NT_WORLD_PROP_CAPACITY; ++pti) {
-                const NtWorldProp *wp = &g_world_props.prop_storage[pti];
-                if (g_world_props.prop_used[pti] && wp->def && wp->dead &&
-                    strcmp(wp->def->name, "VenuzTV") == 0) {
-                    nt_game_trigger_secret_event(&g_game, NT_SEVENT_VENUZ_TV, wp->x, wp->y);
-                    break;
-                }
-            }
-        }
+        break_throne_statues();
+        report_broken_generators();
+        watch_cuz_tv();
         nt_world_props_step(&g_world_props);
+        while (g_game.car_drop_count) { /* SnowBotCar/Destroy_0.gml; Car/Create_0.gml picks the icy look in the City */
+            const unsigned k = --g_game.car_drop_count;
+            (void)nt_world_props_drop(&g_world_props, current_area_id() == 5 ? "FrozenCar" : "Car",
+                g_game.car_drop_x[k], g_game.car_drop_y[k], g_level_seed ^ (0xCA500000u + k));
+        }
+        nt_world_props_slide(&g_world_props, &g_world_tiles);
         sync_ice_flower();
-        {
-            unsigned who;
-            for (who = 0u; who < (g_game.active_player_count > 1u ? 2u : 1u); ++who) { /* the partner is pushed by props too */
-                const NtEntity *pp;
-                float touching[8][2];
-                if (who == 1u) nt_game_partner_enter(&g_game);
-                pp = nt_game_player(&g_game);
-                if (pp) {
-                    const size_t n = nt_world_props_touching_box(&g_world_props,
-                        pp->x - nt_player_mask_extents[0], pp->y - nt_player_mask_extents[2],
-                        pp->x + nt_player_mask_extents[1], pp->y + nt_player_mask_extents[3], touching, 8u);
-                    if (n) nt_game_push_player_from_props(&g_game, (const float (*)[2])touching, n);
-                }
-                if (who == 1u) nt_game_partner_leave(&g_game);
-            }
-        }
-        {
-            const NtWorldProp *seen = find_world_prop("LastIntro", NULL);
-            const NtEntity *viewer = nt_game_player(&g_game);
-            if (g_game.win_state == NT_WIN_EPILOGUE)
-                g_desk_seen = g_game.win_ticks < NT_EPI_DESK_TURN ? 0u :
-                    (uint16_t)(30u + g_game.win_ticks - NT_EPI_DESK_TURN);
-            else if (!seen || seen->dead) g_desk_seen = 0u;
-            else if (viewer && g_desk_seen < 60000u && fabsf(seen->x - viewer->x) < 180.0f &&
-                fabsf(seen->y - viewer->y) < 100.0f) {
-                if (++g_desk_seen == 38u) /* LastIntro/Alarm_3 */
-                    nt_sfx_push(&g_game.sfx, NT_SND_sndPutDownPad, NT_SFX_PLAY, 0.0f, 1.0f, 0.0f);
-            }
-        }
+        push_players_from_props();
+        step_desk_messenger();
         if (g_game.desk_pending) {
             const NtWorldProp *desk = find_world_prop("LastIntro", NULL);
             if (!desk || desk->dead) nt_game_break_desk(&g_game);
@@ -1033,287 +1466,22 @@ static void app_simulate(NtApp *app)
             nt_world_props_burst(&g_world_props, g_game.throne_debris_x,
                 g_game.throne_debris_y, 20u, g_level_seed);
         }
-        if (g_game.throne_active) { /* ThroneStatue/Step_1.gml: only the ones it touches */
-            size_t ti;
-            for (ti = 0u; ti < NT_WORLD_PROP_CAPACITY; ++ti) {
-                NtWorldProp *st = &g_world_props.prop_storage[ti];
-                if (!g_world_props.prop_used[ti] || !st->def || st->dead ||
-                    strcmp(st->def->name, "ThroneStatue") != 0 ||
-                    !nt_game_throne_touches(&g_game, st->x, st->y)) continue;
-                st->hp = 0;
-                st->dead = true;
-                st->anim_index = 0.0f;
-                nt_game_trigger_secret_event(&g_game, NT_SEVENT_THRONE_STATUE, st->x, st->y);
-            }
-        }
-        if (g_game.current_area_id == 100) {
-            /* VaultStatue/Destroy_0.gml: one broken (or the crown taken) brings them all down,
-               each with its CrownGuardian, and the pickup is gone. hp -1 marks a released one. */
-            size_t vi;
-            bool broken = !g_game.vault_pickup_active;
-            for (vi = 0u; vi < NT_WORLD_PROP_CAPACITY; ++vi) {
-                const NtWorldProp *st = &g_world_props.prop_storage[vi];
-                if (g_world_props.prop_used[vi] && st->def && st->dead &&
-                    strcmp(st->def->name, "VaultStatue") == 0) broken = true;
-            }
-            for (vi = 0u; broken && vi < NT_WORLD_PROP_CAPACITY; ++vi) {
-                NtWorldProp *st = &g_world_props.prop_storage[vi];
-                if (!g_world_props.prop_used[vi] || !st->def || st->hp == -1 ||
-                    strcmp(st->def->name, "VaultStatue") != 0) continue;
-                if (!st->dead) st->anim_index = 0.0f;
-                st->dead = true;
-                st->hp = -1;
-                nt_game_release_vault_guardian(&g_game, st->x, st->y);
-                g_game.vault_pickup_active = 0u;
-            }
-        }
+        crush_throne_statues();
+        release_vault_statues();
         /* Trap/Alarm_0.gml + Step_0.gml: Scrapyards flamethrower block alternates Left/Right & Up/Down */
-        if ((!g_debug_map_mode || (!g_debug_props_mode && g_game.debug_enemy_name &&
-            strcmp(g_game.debug_enemy_name, "Trap") == 0)) &&
-            g_world_tiles_ready && !g_game.portal_active) {
-            size_t ti;
-            for (ti = 0; ti < NT_WORLD_PROP_CAPACITY; ++ti) {
-                NtWorldProp *tp = &g_world_props.prop_storage[ti];
-                int sx, sy;
-                if (!g_world_props.prop_used[ti] || !tp->def || tp->dead) continue;
-                if (strcmp(tp->def->name, "Trap") != 0) continue;
-                sx = (int)floorf(tp->x / 16.0f);
-                sy = (int)floorf(tp->y / 16.0f);
-                if (!nt_world_sub_is_wall(&g_world_tiles, sx, sy)) {
-                    /* Trap/Step_0.gml:27: destroy Trap if its 16x16 wall was blown up! */
-                    NtHandle h = { (uint16_t)ti, g_world_props.prop_generations[ti] };
-                    (void)nt_pool_release(&g_world_props.prop_pool, h);
-                    continue;
-                }
-                if (tp->trap_alarm > 0u) {
-                    --tp->trap_alarm;
-                } else {
-                    tp->trap_side = (uint8_t)(!tp->trap_side);
-                    tp->trap_alarm = 90u; /* Trap/Alarm_0.gml:3 */
-                    tp->trap_fire = 45u;  /* Trap/Alarm_0.gml:4 */
-                    nt_sfx_push(&g_game.sfx, NT_SND_sndFiretrap, NT_SFX_PLAY, 0.0f, 1.0f, 0.0f); /* :3 */
-                }
-                if (tp->trap_fire > 0u) {
-                    /* Trap/Step_0.gml:4-22: fire TrapFire from exact GML nozzle offsets */
-                    if ((tp->trap_fire & 1u) == 0u) {
-                        if (tp->trap_side) {
-                            if (!nt_world_sub_is_wall(&g_world_tiles, sx - 1, sy))
-                                nt_game_spawn_trap_fire(&g_game, tp->x - 6.0f, tp->y + 5.0f, 180.0f);
-                            if (!nt_world_sub_is_wall(&g_world_tiles, sx + 1, sy))
-                                nt_game_spawn_trap_fire(&g_game, tp->x + 22.0f, tp->y + 5.0f, 0.0f);
-                        } else {
-                            if (!nt_world_sub_is_wall(&g_world_tiles, sx, sy - 1))
-                                nt_game_spawn_trap_fire(&g_game, tp->x + 8.0f, tp->y - 6.0f, 90.0f);
-                            if (!nt_world_sub_is_wall(&g_world_tiles, sx, sy + 1))
-                                nt_game_spawn_trap_fire(&g_game, tp->x + 8.0f, tp->y + 22.0f, 270.0f);
-                        }
-                    }
-                    --tp->trap_fire;
-                }
-            }
-        }
+        step_fire_traps();
         /* SnowBot/Collision_Car.gml:1-33: SnowBot picks up live Car/FrozenCar -> becomes SnowBotCar */
-        {
-            size_t ci;
-            for (ci = 0; ci < NT_WORLD_PROP_CAPACITY; ++ci) {
-                NtWorldProp *cp;
-                if (!g_world_props.prop_used[ci]) continue;
-                cp = &g_world_props.prop_storage[ci];
-                if (!cp->def || cp->dead) continue;
-                if (strcmp(cp->def->name, "Car") != 0 &&
-                    strcmp(cp->def->name, "FrozenCar") != 0) continue;
-                if (nt_game_try_snowbot_pickup_car(&g_game, cp->x, cp->y, 18.0f,
-                        strcmp(cp->def->name, "Car") == 0)) {
-                    NtHandle h;
-                    h.index = (uint16_t)ci;
-                    h.generation = g_world_props.prop_generations[ci];
-                    (void)nt_pool_release(&g_world_props.prop_pool, h);
-                }
-            }
-        }
-        {
-            size_t pi;
-            for (pi = 0; pi < NT_GAME_PROJECTILE_CAPACITY; ++pi) {
-                NtGameProjectile *pr;
-                float rad;
-                int32_t dmg;
-                NtPropHitResult hr;
-                if (!g_game.projectile_used[pi]) continue;
-                pr = &g_game.projectile_storage[pi];
-                if (pr->fading) continue;
-                rad = pr->area_effect ? pr->effect_radius : (pr->slash ? 14.0f : 5.0f);
-                dmg = (int32_t)(pr->damage > 1.0f ? pr->damage : 1.0f);
-                /* ProtoStatue (X-2): player projectiles open & destroy charged statue -> green ProtoPortal to 100 Vault! */
-                if (!pr->hostile && g_game.proto_statue_active &&
-                    !((pr->slash || pr->area_effect || pr->bolt) && g_game.proto_statue_hurt)) {
-                    if (nt_game_damage_proto_statue(&g_game, pr->x, pr->y, rad, (float)dmg) &&
-                        !pr->slash && !pr->area_effect && !pr->bolt) {
-                        (void)nt_game_trigger_projectile_impact(&g_game, pi);
-                    }
-                }
-                /* CarVenus/Collision_Shank.gml: a screwdriver hit turns the car into CarVenusFixed. */
-                if (pr->slash && !pr->hostile && g_game.venus_car_active && !g_game.venus_car_repaired &&
-                    nt_game_current_weapon_can_fix(&g_game) &&
-                    nt_game_repair_venus_car(&g_game, pr->x, pr->y, rad)) {
-                    NtHandle car;
-                    if (find_world_prop("CarVenus", &car))
-                        (void)nt_pool_release(&g_world_props.prop_pool, car);
-                }
-                /* Bullets are spent on the hit; what stays alive waits out the i-frames. */
-                g_world_props.respect_inframes = pr->slash || pr->area_effect || pr->bolt;
-                g_world_props.hostile_source = pr->hostile;
-                hr = nt_world_props_damage_circle(&g_world_props, pr->x, pr->y, rad, dmg,
-                    g_level_seed ^ (uint32_t)pi);
-                g_world_props.respect_inframes = false;
-                g_world_props.hostile_source = false;
-                if (hr.hit) {
-                    if (!pr->slash && !pr->area_effect && !pr->bolt) {
-                        /* Rev 4 Etapa E: preserve full weapon Destroy_0 effect (explosion/split/meat) on prop hit! */
-                        (void)nt_game_trigger_projectile_impact(&g_game, pi);
-                    }
-                    if (hr.destroyed) {
-                        if (hr.raddrop > 0u) {
-                            (void)nt_game_spawn_rads(&g_game, hr.x, hr.y, hr.raddrop);
-                        }
-                        if (hr.fx == NT_PROP_FX_DROP_PIZZA_HP) {
-                            if (((g_level_seed ^ (uint32_t)hr.x) % 5u) == 0u)
-                                (void)nt_game_add_pickup(&g_game, NT_PICKUP_HEALTH, hr.x, hr.y, 12.0f, 0u, 2);
-                        } else if (hr.fx == NT_PROP_FX_DROP_COCOON) {
-                            /* Cocoon/Destroy_0.gml:1-2: 1/3 Gator, else scrDrop(30, 0) (30% drop, 70% nothing) */
-                            uint32_t roll = (g_level_seed ^ (uint32_t)hr.x ^ ((uint32_t)pi << 8));
-                            if ((roll % 3u) == 0u) {
-                                (void)nt_game_spawn_enemy(&g_game, "Gator", hr.x, hr.y, g_level_seed ^ (uint32_t)pi);
-                            } else if (((roll / 3u) % 10u) < 3u) {
-                                (void)nt_game_add_pickup(&g_game, NT_PICKUP_AMMO, hr.x, hr.y, 12.0f, 0u, 8);
-                            }
-                        } else if (hr.fx == NT_PROP_FX_SPAWN_FREAKS) {
-                            unsigned fi;
-                            for (fi = 0; fi < 3u; ++fi)
-                                (void)nt_game_spawn_enemy(&g_game, "Freak",
-                                    hr.x + (float)((int)fi - 1) * 10.0f, hr.y, g_level_seed + fi);
-                        } else if (hr.fx == NT_PROP_FX_EXPLOSION) {
-                            nt_game_spawn_explosion(&g_game, hr.x, hr.y, 32.0f, 10.0f, 0u);
-                        } else if (hr.fx == NT_PROP_FX_GREEN_EXPLOSION) {
-                            nt_game_spawn_explosion(&g_game, hr.x, hr.y, 32.0f, 10.0f, 1u);
-                            if (hr.raddrop == 5u) nt_game_spawn_generator_flames(&g_game, hr.x, hr.y);
-                        } else if (hr.fx == NT_PROP_FX_TOXIC_GAS) {
-                            nt_game_spawn_explosion(&g_game, hr.x, hr.y, 28.0f, 8.0f, 3u);
-                        } else if (hr.fx == NT_PROP_FX_WATER_MINE) {
-                            nt_game_water_mine(&g_game, hr.x, hr.y);
-                        } else if (hr.fx == NT_PROP_FX_SPAWN_SNOWBANDITS) {
-                            unsigned bi;
-                            for (bi = 0; bi < 3u; ++bi)
-                                (void)nt_game_spawn_enemy(&g_game, "Bandit",
-                                    hr.x + (float)((int)bi - 1) * 12.0f, hr.y, g_level_seed + bi);
-                        }
-                    }
-                }
-            }
-        }
+        give_cars_to_snowbots();
+        hit_props_with_shots();
         /* Rev 4 Etapa E: PortalShock destroys props in 44px radius (explosive props detonate!) */
-        if (g_game.portal_shock_pending) {
-            unsigned k;
-            const float psx = g_game.portal_shock_x, psy = g_game.portal_shock_y;
-            g_game.portal_shock_pending = 0u;
-            for (k = 0; k < NT_WORLD_PROP_CAPACITY; ++k) {
-                NtPropHitResult hr = nt_world_props_damage_box(&g_world_props, psx, psy, 72.0f,
-                    g_level_seed ^ (0x540C0000u + k));
-                if (!hr.hit) break;
-                if (hr.destroyed) {
-                    if (hr.fx == NT_PROP_FX_EXPLOSION) nt_game_spawn_explosion(&g_game, hr.x, hr.y, 24.0f, 5.0f, 0u);
-                    else if (hr.fx == NT_PROP_FX_GREEN_EXPLOSION) {
-                        nt_game_spawn_explosion(&g_game, hr.x, hr.y, 24.0f, 12.0f, 1u);
-                        if (hr.raddrop == 5u) nt_game_spawn_generator_flames(&g_game, hr.x, hr.y);
-                    }
-                    else if (hr.fx == NT_PROP_FX_TOXIC_GAS) nt_game_spawn_explosion(&g_game, hr.x, hr.y, 24.0f, 5.0f, 3u);
-                    else if (hr.fx == NT_PROP_FX_WATER_MINE) nt_game_water_mine(&g_game, hr.x, hr.y);
-                }
-            }
-        }
+        shock_props_near_portal();
         /* Laser/Lightning/LaserCannon Collision_hitme: a beam hurts every prop on its line (generators too). */
-        if (g_game.beam_prop_count) {
-            unsigned b;
-            for (b = 0u; b < g_game.beam_prop_count; ++b) {
-                float hit[6][2];
-                size_t h;
-                const size_t n = nt_world_props_beam_targets(&g_world_props, g_game.beam_props[b].x0,
-                    g_game.beam_props[b].y0, g_game.beam_props[b].x1, g_game.beam_props[b].y1,
-                    g_game.beam_props[b].r, hit, 6u);
-                for (h = 0u; h < n; ++h) {
-                    NtPropHitResult hr;
-                    g_world_props.respect_inframes = true; /* scr_can_hit: nexthurt of the prop */
-                    hr = nt_world_props_damage_circle(&g_world_props, hit[h][0], hit[h][1], 0.5f,
-                        g_game.beam_props[b].dmg, g_level_seed ^ (0xBEA40000u + b * 8u + (unsigned)h));
-                    g_world_props.respect_inframes = false;
-                    if (!hr.hit || !hr.destroyed) continue;
-                    if (hr.raddrop > 0u) (void)nt_game_spawn_rads(&g_game, hr.x, hr.y, hr.raddrop);
-                    if (hr.fx == NT_PROP_FX_EXPLOSION) nt_game_spawn_explosion(&g_game, hr.x, hr.y, 32.0f, 10.0f, 0u);
-                    else if (hr.fx == NT_PROP_FX_GREEN_EXPLOSION) {
-                        nt_game_spawn_explosion(&g_game, hr.x, hr.y, 32.0f, 10.0f, 1u);
-                        if (hr.raddrop == 5u) nt_game_spawn_generator_flames(&g_game, hr.x, hr.y);
-                    } else if (hr.fx == NT_PROP_FX_TOXIC_GAS) nt_game_spawn_explosion(&g_game, hr.x, hr.y, 28.0f, 8.0f, 3u);
-                    else if (hr.fx == NT_PROP_FX_WATER_MINE) nt_game_spawn_explosion(&g_game, hr.x, hr.y, 28.0f, 8.0f, 4u);
-                    else if (hr.fx == NT_PROP_FX_DROP_PIZZA_HP && ((g_level_seed ^ (uint32_t)hr.x) % 5u) == 0u)
-                        (void)nt_game_add_pickup(&g_game, NT_PICKUP_HEALTH, hr.x, hr.y, 12.0f, 0u, 2);
-                }
-            }
-            g_game.beam_prop_count = 0u;
-        }
+        hit_props_with_beams();
         /* Rev 4 Etapa E: explosions chain damage into nearby props (Barrels, Cars, etc.) */
-        if (g_game.explo_prop_pending) {
-            unsigned k;
-            const float epx = g_game.explo_prop_x, epy = g_game.explo_prop_y;
-            const float epr = g_game.explo_prop_rad;
-            const int32_t epd = (int32_t)(g_game.explo_prop_dmg > 1.0f ? g_game.explo_prop_dmg : 5.0f);
-            g_game.explo_prop_pending = 0u;
-            for (k = 0; k < 4u; ++k) {
-                NtPropHitResult hr = nt_world_props_damage_circle(&g_world_props, epx, epy, epr, epd,
-                    g_level_seed ^ (0xE0C40000u + k));
-                if (!hr.hit) break;
-                if (hr.destroyed) {
-                    if (hr.fx == NT_PROP_FX_EXPLOSION) nt_game_spawn_explosion_typed(&g_game, hr.x, hr.y, NT_EXPLO_NORMAL);
-                    else if (hr.fx == NT_PROP_FX_GREEN_EXPLOSION) {
-                        nt_game_spawn_explosion_typed(&g_game, hr.x, hr.y, NT_EXPLO_GREEN);
-                        if (hr.raddrop == 5u) nt_game_spawn_generator_flames(&g_game, hr.x, hr.y);
-                    }
-                    else if (hr.fx == NT_PROP_FX_TOXIC_GAS) nt_game_spawn_explosion(&g_game, hr.x, hr.y, 24.0f, 5.0f, 3u);
-                    else if (hr.fx == NT_PROP_FX_WATER_MINE) nt_game_water_mine(&g_game, hr.x, hr.y);
-                }
-            }
-        }
-        if (g_game.portal_transition_ready && !g_transition_pending && g_tutorial.active) {
-            tutorial_finish();
-        } else if (g_game.portal_transition_ready && !g_transition_pending) {
-            if (g_game.crown_points > 0u && !g_game.crown_screen_active && !g_game.mutation_screen_active) {
-                /* Prioridad A Etapa B: open Crown selection screen on leaving Crown Vault! */
-                (void)nt_game_begin_crown_screen(&g_game, (uint32_t)g_loops);
-                g_mutation_cursor = 0u;
-            } else if ((g_game.skillpoints > 0u || g_game.ultrapoints > 0u) && !g_game.mutation_screen_active && !g_game.crown_screen_active) {
-                /* Hito 7 / Rev 5: open LevCont mutation/ultra selection screen before next level! */
-                (void)nt_game_begin_mutation_screen(&g_game);
-                g_mutation_cursor = 0u;
-            } else if (!g_game.mutation_screen_active && !g_game.crown_screen_active) {
-                /* Always route through advance_world_after_portal() -> nt_game_resolve_next_stage()
-                   so secret portals (100..107), Vault/Crib return, Cursed Caves, and loops work in every subarea! */
-                advance_world_after_portal();
-            }
-        }
+        hit_props_with_explosion();
+        leave_level_if_ready();
         g_enemy_anim_accum += 0.4f; /* objects/enemy/Create_0.gml:3 */
-        {
-            const NtEntity *player = nt_game_player(&g_game);
-            const NtAreaAtlas *atlas = current_atlas();
-            if (player && (fabsf(player->vx) + fabsf(player->vy) > 0.05f) &&
-                atlas && atlas->player_walk_count) {
-                g_player_anim_accum += 0.4f; /* objects/Player/Create_0.gml:131 */
-                while (g_player_anim_accum >= 1.0f) {
-                    g_player_anim_accum -= 1.0f;
-                    g_player_walk_frame = (g_player_walk_frame + 1u) % atlas->player_walk_count;
-                }
-            } else {
-                g_player_walk_frame = 0;
-                g_player_anim_accum = 0.0f;
-            }
-        }
+        step_player_walk_frame();
         g_logic_accum_ticks -= LOGIC_TICK_TICKS;
         if (takes_input) {
             app->game_input.fire_pressed = false;
@@ -1376,6 +1544,7 @@ static void app_render(NtApp *app)
     draw_unlock_popup();
     draw_coop_alert();
     if (unlock_screen_active()) render_unlock_screen();
+    draw_aspect_bars();
     render_hud(app->fps);
     {
         static bool first_hud_logged;

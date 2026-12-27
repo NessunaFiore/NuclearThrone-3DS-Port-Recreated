@@ -47,6 +47,7 @@ typedef enum NtOnlineError {
 typedef struct NtOnlineRoom {
     char code[NT_ONLINE_CODE_LEN + 1u];
     char name[NT_ONLINE_NAME_MAX];
+    uint16_t ms;                 /* the host's ping to the relay; 0 if not told yet */
 } NtOnlineRoom;
 
 typedef struct NtOnline {
@@ -60,6 +61,9 @@ typedef struct NtOnline {
     uint8_t host, open, away;    /* away: the other player dropped and may come back */
     uint32_t away_ms, retry_ms, ping_ms;
     uint32_t rtt_ms;             /* to the relay; 0 until the first answer */
+    uint32_t told_ms;            /* host: the ping last told to the room list */
+    uint32_t list_ms;            /* how long the relay took to answer the last list */
+    uint8_t hidden;              /* host: a private room, joined by code only. Set before nt_online_host */
     uint8_t in[1024];
     size_t in_len;
     uint8_t out[2048];

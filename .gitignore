@@ -33,3 +33,4 @@ __pycache__/
 # Local Cloudflare data (account info)
 .wrangler/
 .dev.vars
+!meta/banner.wav

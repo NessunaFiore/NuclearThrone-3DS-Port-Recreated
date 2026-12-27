@@ -50,6 +50,8 @@ typedef struct NtGamePopup {
 #define NT_GAME_RAD_CAPACITY 128u
 #define NT_GAME_MUTATION_OFFER_MAX 5u /* LevCont/Create_0.gml:71-75: 4 base + 1 Horror */
 #define NT_GAME_DECOR_CAPACITY 96u
+#define NT_GAME_BLUE_FLAME_CAPACITY 192u /* they last 10 to 14 s, so they have their own pool */
+#define NT_GAME_VAN_CAPACITY 32u /* vans waiting for their moment in one level */
 #define NT_GAME_PICKUP_CAPACITY 40u
 #define NT_GAME_OPENED_CHEST_CAPACITY 16u
 #define NT_GAME_ENEMY_CAPACITY 80u
@@ -189,7 +191,11 @@ typedef enum NtGameDrawKind {
     /* co-op: the second player; the platform swaps its state in around the draw. The number must be unused:
        105 is THRONE_VOLLEY, and sharing it drew every volley bullet as a second player. */
     NT_GAME_DRAW_PARTNER = 131,
-    NT_GAME_DRAW_VAN_FLAME = 132
+    NT_GAME_DRAW_VAN_FLAME = 132,
+    /* floor marks and MeltGhost */
+    NT_GAME_DRAW_SCORCHMARK = 133, NT_GAME_DRAW_MELT_SPLAT = 134,
+    NT_GAME_DRAW_MELT_SPLAT_BIG = 135, NT_GAME_DRAW_MELT_GHOST = 136,
+    NT_GAME_DRAW_FISH_BOOST = 137
 } NtGameDrawKind;
 
 typedef enum NtExplosionKind {
@@ -293,7 +299,9 @@ typedef enum NtWinState {
 typedef struct NtGameInput {
     float move_x, move_y;
     float aim_degrees;
+    uint8_t aim_distance; /* world px to the crosshair the player is moving by hand; 0 = none, or auto-aim has a target */
     bool aim_valid;
+    bool aim_manual; /* stylus or right stick held: auto-aim lets go */
     bool fire_pressed, fire_held, change_weapon;
     bool ability_pressed, ability_held;
     bool pickup_pressed; /* co-op only: the pick up button travels with the input; single player reads it in main.c */
@@ -311,6 +319,46 @@ typedef struct NtGameZap { float x, y, ox, oy; uint8_t life, age, hostile; } NtG
 /* Laser.gml beam: damages every frame it is alive. */
 typedef struct NtGameLaser { float x, y, angle, len; uint8_t life, total, hostile; } NtGameLaser;
 
+/* NtGameProjectile.special_kind: player shots that do more than fly and hit. */
+enum {
+    NT_SHOT_BULLET = 0, NT_SHOT_ROCKET, NT_SHOT_CLUSTER_GRENADE, NT_SHOT_STICKY_GRENADE, NT_SHOT_TOXIC,
+    NT_SHOT_SEEKER, NT_SHOT_DISC, NT_SHOT_FLAME, NT_SHOT_FLAME_BALL, NT_SHOT_PLASMA_BIG,
+    NT_SHOT_LIGHTNING_BALL, NT_SHOT_DEVASTATOR, NT_SHOT_BLOOD_BALL, NT_SHOT_SHANK, NT_SHOT_BLOOD_SLASH,
+    NT_SHOT_LIGHTNING_SLASH, NT_SHOT_NUKE, NT_SHOT_PLASMA_HUGE, NT_SHOT_BLOOD_GRENADE, NT_SHOT_FLAK,
+    NT_SHOT_SUPER_FLAK, NT_SHOT_ENERGY_HAMMER, NT_SHOT_HEAVY_GRENADE, NT_SHOT_ALLY_BULLET = 24,
+    NT_SHOT_HORROR_BEAM, NT_SHOT_FLAME_SHELL = 27, NT_SHOT_ULTRA_GRENADE, NT_SHOT_HYPER_GRENADE
+};
+
+/* NtGameProjectile.hostile (0 = the player's) and visual_kind (what a deflected shot still looks like). */
+enum {
+    NT_FOE_SHOT_BULLET1 = 3, NT_FOE_SHOT_BULLET2, NT_FOE_SHOT_BULLET4, NT_FOE_SHOT_MAGGOT,
+    NT_FOE_SHOT_SLASH, NT_FOE_SHOT_BULLET3, NT_FOE_SHOT_IDPD_BULLET, NT_FOE_SHOT_POPO_SLUG,
+    NT_FOE_SHOT_POPO_PLASMA, NT_FOE_SHOT_JOCK_ROCKET, NT_FOE_SHOT_FIREBALL, NT_FOE_SHOT_GUARDIAN_BULLET,
+    NT_FOE_SHOT_EXPLO_GUARDIAN_BULLET, NT_FOE_SHOT_LASER, NT_FOE_SHOT_CAR, NT_FOE_SHOT_POPO_SLASH,
+    NT_FOE_SHOT_POPO_GRENADE, NT_FOE_SHOT_FLAK, NT_FOE_SHOT_BIG_GUARDIAN_BULLET, NT_FOE_SHOT_TRAP_FIRE,
+    NT_FOE_SHOT_POPO_ROCKET, NT_FOE_SHOT_GOLD_ROCKET, NT_FOE_SHOT_RED_CAR, NT_FOE_SHOT_BIG_DOG_MISSILE,
+    NT_FOE_SHOT_BLUE_FIRE, NT_FOE_SHOT_MOM_BALL, NT_FOE_SHOT_HORROR_BULLET, NT_FOE_SHOT_LIL_HUNTER_BOUNCER,
+    NT_FOE_SHOT_THRONE2_BALL, NT_FOE_SHOT_THRONE2_BULLET, NT_FOE_SHOT_VAN_FLAME
+};
+
+/* NtGameShell.bullet_hit: which effect of the decor ring it is. */
+enum {
+    NT_FX_SHELL = 0, NT_FX_BULLET_HIT, NT_FX_PICKUP_FADE, NT_FX_EXPLOSION, NT_FX_FLOOR_EXPLOSION,
+    NT_FX_CHEST_OPEN = 6, NT_FX_REVIVE_CIRCLE, NT_FX_ENEMY_LASER, NT_FX_ENEMY_LIGHTNING, NT_FX_TOXIC_GAS,
+    NT_FX_POPO_EXPLOSION, NT_FX_IDPD_SPAWN, NT_FX_IDPD_PORTAL, NT_FX_SNOW_TANK_DEATH,
+    NT_FX_GOLD_SNOW_TANK_DEATH, NT_FX_SMOKE, NT_FX_BOLT_TRAIL, NT_FX_PLASMA_TRAIL, NT_FX_DUST,
+    NT_FX_MELEE_HIT_WALL, NT_FX_DEFLECT, NT_FX_RAD_EAT = 23, NT_FX_BIG_RAD_EAT, NT_FX_SMALL_EXPLOSION,
+    NT_FX_GREEN_EXPLOSION, NT_FX_MEAT_EXPLOSION, NT_FX_BLOOD_STREAK, NT_FX_PLASMA_IMPACT = 30,
+    NT_FX_ROBOT_EAT, NT_FX_MONEY, NT_FX_ROGUE_EXPLOSION, NT_FX_ALLY_DAMAGE, NT_FX_TANGLE_KILL,
+    NT_FX_GROUND_FLAME, NT_FX_FEATHER = 40, NT_FX_LEAF, NT_FX_SHOT_SHELL, NT_FX_POPO_SHIELD_END,
+    NT_FX_ELITE_SHIELD_END, NT_FX_BUBBLE_POP, NT_FX_ACID_STREAK = 50, NT_FX_FROG_HEAL, NT_FX_HEAVY_SHELL,
+    NT_FX_LIGHTNING_SPAWN, NT_FX_LIGHTNING_HIT, NT_FX_DISC_TRAIL, NT_FX_LASER_BRAIN, NT_FX_GOLD_SPARKLE,
+    NT_FX_CURSE, NT_FX_IMPACT, NT_FX_HEAL, NT_FX_LASER_SPARK, NT_FX_THROW_HIT, NT_FX_BOLT_STICK,
+    NT_FX_FISH_BOOST
+};
+
+enum { NT_STICK_NONE, NT_STICK_WALL, NT_STICK_ENEMY, NT_STICK_BOSS };
+
 typedef struct NtGameProjectile {
     const char *source; /* GML object that fired it */
     float x, y, vx, vy, angle_degrees, damage, knockback, wallbounce, fade_progress, visual_scale;
@@ -322,7 +370,12 @@ typedef struct NtGameProjectile {
     uint8_t area_effect, plasma_impact, slash, visual_kind;
     uint8_t bouncer, flak, special_kind, proj_sprite_id;
     uint8_t walled; /* Slash/Collision_Wall.gml */
+    uint8_t one_bounce; /* BouncerBullet/Create_0.gml: bounce = 1, the second wall ends it (`walled`) */
     uint8_t wallbreak; /* UltraBolt/Create_0.gml: walls it still goes through */
+    uint8_t stick; /* sticky grenades: NT_STICK_*, what they are glued to */
+    uint16_t stick_slot; /* boss slot */
+    NtEntityHandle stick_entity;
+    float stick_dx, stick_dy;
 } NtGameProjectile;
 
 static inline bool nt_projectile_has_hit(const NtGameProjectile *p, size_t slot)
@@ -396,6 +449,7 @@ typedef struct NtGamePickup {
     uint8_t cursed;
     uint8_t thrown; /* Chicken Throw Weapon (WepPickup/Step_0.gml:10-36) */
     uint8_t thrower; /* co-op: 1 when the partner threw it */
+    uint8_t return_ticks; /* Determination: WepPickup/Alarm_1 */
     int16_t amount;
 } NtGamePickup;
 
@@ -610,6 +664,8 @@ typedef struct NtGame {
     uint8_t projectile_used[NT_GAME_PROJECTILE_CAPACITY];
     NtRing decor_ring;
     NtGameShell decor_storage[NT_GAME_DECOR_CAPACITY];
+    struct { float x, y; uint16_t age, life; } blue_flames[NT_GAME_BLUE_FLAME_CAPACITY]; /* BlueFlame */
+    uint16_t blue_flame_next;
     NtPool pickup_pool;
     NtGamePickup pickup_storage[NT_GAME_PICKUP_CAPACITY];
     uint16_t pickup_generations[NT_GAME_PICKUP_CAPACITY];
@@ -624,7 +680,7 @@ typedef struct NtGame {
     uint8_t rad_used[NT_GAME_RAD_CAPACITY];
     uint32_t rad, max_rad;
     uint32_t rads_spawned_enemy, rads_spawned_chest, rads_spawned_prop, rads_collected_total;
-    uint8_t level, skillpoints, ultrapoints, heavyheart_count, patience_pending;
+    uint8_t level, skillpoints, ultrapoints, heavyheart_count, heavyheart_offered, patience_pending;
     /* GameCont.patiencepick / patienceskill */
     uint8_t patience_pick, patience_skill;
     uint8_t debug_rad_source_cursor, trajectory_test_active, ability_test_active;
@@ -667,6 +723,7 @@ typedef struct NtGame {
     uint8_t debug_boss_room_active;
     uint8_t throne_active; /* 1 once Nothing (Throne I) activates in 7-3 -> BigGenerators become destructible */
     int16_t last_area_id;
+    uint8_t proto_theme; /* GameCont.proto: this area was rolled as the alternate one */
     int16_t secret_portal_area; /* 100..106 when a secret entry portal is active */
     uint8_t halloween; /* UberCont/Other_4.gml:40, set by the platform */
     uint8_t last_subarea;
@@ -677,6 +734,8 @@ typedef struct NtGame {
     uint8_t van_boarded;
     uint8_t cuz_active;
     uint8_t cuz_crying;
+    uint16_t cuz_cry_ticks; /* YungCuz alarm[1]: frames until the next sob */
+    uint8_t cuz_last_sob;   /* so it never repeats the same one twice in a row */
     float cuz_x;
     float cuz_y;
     float cuz_anim;
@@ -699,7 +758,7 @@ typedef struct NtGame {
     uint8_t debug_boss_show_hitboxes;
     uint8_t debug_boss_forced_attack;
     /* Hito 11 / Secret Route 1:1 live structure states */
-    struct { float x, y, r; } statue_break[4]; /* ThroneStatues the Throne wants gone */
+    struct { float x, y, r; } statue_break[12]; /* ThroneStatues the Throne wants gone */
     uint8_t statue_break_count;
     uint8_t venuz_ammo_ticks; /* VenuzAmmoSpawn: one AmmoPickup per tick for 25 ticks */
     float venuz_ammo_x, venuz_ammo_y;
@@ -754,7 +813,7 @@ typedef struct NtGame {
     const char *death_source;  /* what killed them */
     uint8_t want_boss_active;
     uint8_t want_boss_count;
-    uint8_t want_van_active, want_van_pct, tried_hq;
+    uint8_t want_van_active, want_van_pct[NT_GAME_VAN_CAPACITY], tried_hq; /* percent of enemies left at which each van comes */
     uint8_t black_swords; /* GameCont.blackswords: chicken swords left behind on 1-1 */
     /* Loop campfire: 1 IDPD fight, 2 Nothing2Appear, 3 floating floor (walls invisible). */
     uint8_t throne2_state;
@@ -819,6 +878,15 @@ typedef struct NtGame {
     bool clearing_enemies;
     bool restarting_level;
     bool game_over;
+    uint8_t team_down; /* nobody left: the world goes on behind the game over screen */
+    uint8_t car_drop_count; /* cars the platform still has to put down (SnowBotCar/Destroy_0.gml) */
+    float car_drop_x[8], car_drop_y[8];
+    uint8_t melt_show; /* ticks left of MeltGhost rising from the body */
+    float melt_x, melt_y;
+    /* Scorchmark / MeltSplat left on the floor, oldest replaced first; kind is the draw kind, 0 is empty */
+    struct { float x, y; uint8_t kind, frame; } floor_marks[24];
+    uint8_t floor_mark_next;
+    uint8_t melt_last; /* dead Melting: 0 unused, 255 spent */
     const uint8_t *tiles;
     uint8_t terrain_storage[NT_GAME_GRID_MAX_CELLS];
     uint16_t map_width, map_height;
@@ -865,6 +933,10 @@ typedef struct NtGame {
     uint8_t primary_cursed, secondary_cursed;
     size_t weapon_index;
     NtRng rng;
+    /* Weapon choices have their own stream (scrDecideWep's dropseed): every chest and drop seeds it,
+       so the same run gives everyone the same weapons whatever they did before. */
+    NtRng weapon_rng;
+    uint32_t weapon_seed; /* this level's */
     NtGameInput input;
     uint32_t shots_fired, shots_blocked_by_pool;
     uint32_t pickups_collected, pickups_cleared_on_level;
@@ -888,6 +960,7 @@ typedef struct NtGame {
     /* WantRevivePopoFreak (800 ticks) then RevivePopoFreak (15 ticks) on the nearest corpse. */
     struct { float x, y; uint16_t ticks; uint8_t phase, active; } popo_revive[4];
     uint16_t sfx_ability_loop;
+    uint8_t sfx_flame[2]; /* FlameSound, DragonSound: 0 = silent, 1 = burning, 2 = one tick without a burst */
     /* BackCont: shake, camshift (viewx2/viewy2) and the resulting camera offset in GML pixels. */
     float shake, shake_view_x, shake_view_y, camera_offset_x, camera_offset_y;
     uint32_t shake_rng;

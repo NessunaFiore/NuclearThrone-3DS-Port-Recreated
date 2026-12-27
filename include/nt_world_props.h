@@ -36,6 +36,7 @@ typedef struct NtWorldProp {
     uint8_t trap_alarm;  /* Trap/Alarm_0.gml:3 (90 ticks between flips) */
     bool dead;
     float anim_index;
+    float vx, vy; /* only cars move (immmovable = false) */
 } NtWorldProp;
 
 typedef struct NtWorldDebris {
@@ -106,6 +107,11 @@ void nt_world_props_populate(NtWorldProps *wp, const NtWorldTiles *wt,
 
 /* Steps animations (0.4/tick) and NtRing ephemeral debris physics. */
 void nt_world_props_step(NtWorldProps *wp);
+/* Puts a prop down exactly there, even next to another one. */
+bool nt_world_props_drop(NtWorldProps *wp, const char *name, float x, float y, uint32_t seed);
+/* A hit on a car knocks it along (dx, dy); it then slides, far on ice. */
+void nt_world_props_push_cars(NtWorldProps *wp, float x, float y, float radius, float dx, float dy);
+void nt_world_props_slide(NtWorldProps *wp, const NtWorldTiles *wt);
 
 /*
  * Tests a point/radius impact (bullet, slash, explosion) against live destructible props.

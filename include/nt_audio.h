@@ -59,6 +59,7 @@ extern const size_t nt_audio_pinned_count;
 uint32_t nt_audio_ring_place(uint32_t head, uint32_t floor, uint32_t capacity, uint32_t bytes);
 
 typedef struct NtVoice {
+    uint8_t ticks; /* logic ticks since it started, up to 255 */
     uint16_t id;
     uint8_t active, loop, on_emitter;
     float gain;   /* voice gain before emitter and master */
@@ -92,6 +93,7 @@ typedef struct NtMusicInput {
     uint8_t scene;      /* NtMusicScene */
     int16_t area;       /* GameCont.area */
     uint8_t rogue;      /* Rogue in HQ uses mus106b */
+    uint8_t proto;      /* GameCont.proto: the alternate song of the area */
     uint8_t boss_alive; /* an awake boss is on screen */
     uint8_t ducked;     /* paused, loading or spiral */
 } NtMusicInput;

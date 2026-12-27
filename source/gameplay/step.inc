@@ -59,20 +59,25 @@ static void player_recoil_decay(NtGame *game)
     }
 }
 
+/* Y.V. (+20% reload speed, Player/Step_0.gml:472-473) + Stress (:482), for either weapon.
+   _stress = 1 - hp / max_hp, so a headless Chicken (0 HP) reloads at double speed. */
+static float player_reload_rate(const NtGame *game)
+{
+    const NtPlayerState *ps = &game->players[0];
+    const NtEntity *pl = nt_game_player(game);
+    float rate = (ps->active && ps->reload_scale > 0.0f) ? ps->reload_scale : 1.0f;
+    if (nt_game_has_mutation(game, NT_MUT_STRESS) && pl && game->player_max_hp > 0.0f &&
+        (float)pl->hp < game->player_max_hp)
+        rate += (game->player_max_hp - (pl->hp > 0 ? (float)pl->hp : 0.0f)) / game->player_max_hp;
+    return rate;
+}
+
 static void player_reload_tick(NtGame *game)
 {
     if (game->reload_frames) {
-        /* Y.V. (+20% reload speed, Player/Step_0.gml:472-473) + Stress (:482) */
         NtPlayerState *ps = &game->players[0];
-        float rate = (ps->active && ps->reload_scale > 0.0f) ? ps->reload_scale : 1.0f;
+        const float rate = player_reload_rate(game);
         unsigned dec;
-        if (nt_game_has_mutation(game, NT_MUT_STRESS)) {
-            const NtEntity *pl = nt_game_player(game);
-            if (pl && game->player_max_hp > 0.0f && (float)pl->hp < game->player_max_hp) {
-                /* Player/Step_0.gml: _stress = 1 - hp / max_hp, so a headless Chicken (0 HP) reloads at double speed. */
-                rate += (game->player_max_hp - (pl->hp > 0 ? (float)pl->hp : 0.0f)) / game->player_max_hp;
-            }
-        }
         ps->reload_accum += rate;
         dec = (unsigned)floorf(ps->reload_accum);
         ps->reload_accum -= (float)dec;
@@ -85,7 +90,7 @@ static void player_reload_tick(NtGame *game)
     }
     if (game->secondary_reload_frames) {
         NtPlayerState *ps = &game->players[0];
-        float rate = (ps->active && ps->reload_scale > 0.0f) ? ps->reload_scale : 1.0f;
+        const float rate = player_reload_rate(game);
         unsigned dec;
         ps->secondary_reload_accum += rate;
         dec = (unsigned)floorf(ps->secondary_reload_accum);
@@ -99,6 +104,46 @@ static void player_reload_tick(NtGame *game)
             emit_sfx(game, nt_game_reload_sound(b), NT_SFX_PLAY);
             spawn_reload_casings(game, b);
         }
+    }
+}
+
+/* Player/Destroy_0.gml + MeltDead/MeltGhost: one last corpse explosion, then the bodies. In co-op the Melting
+   player, host or guest, sets it off and both fallen bodies go up. */
+static void dead_melting_tick(NtGame *game, bool pressed, bool partner_pressed)
+{
+    const bool two = game->active_player_count > 1u;
+    const NtEntity *body = nt_entity_get_const(&game->entities, game->player);
+    const NtEntity *mate = two ? nt_entity_get_const(&game->entities, game->partner.player) : NULL;
+    const NtEntity *melting = NULL;
+    size_t i;
+    if (game->melt_show) --game->melt_show;
+    if (game->player_race_id == NT_RACE_MELTING) melting = body;
+    else if (two && game->partner.player_race_id == NT_RACE_MELTING) { melting = mate; pressed = partner_pressed; }
+    if (!melting) return;
+    if (pressed && !game->melt_last) {
+        bool allowed = false;
+        for (i = 0u; i < NT_GAME_ENEMY_CAPACITY; ++i)
+            if (game->enemy_used[i] && game->enemy_storage[i].active &&
+                !game->enemy_storage[i].dead && !game->enemy_storage[i].is_prop) allowed = true;
+        for (i = 0u; i < NT_GAME_PORTAL_CAPACITY; ++i)
+            if (game->portal_storage[i].active) allowed = true;
+        for (i = 0u; allowed && i < NT_GAME_CORPSE_CAPACITY; ++i) {
+            NtGameCorpse *cp = &game->corpse_storage[i];
+            if (!cp->active || !cp->animation_done) continue;
+            if (fabsf(cp->x - melting->x) > 160.0f || fabsf(cp->y - melting->y) > 120.0f) continue;
+            /* MeltDead/Step_0.gml */
+            spawn_blood_streaks(game, cp->x, cp->y, 0.0f);
+            add_floor_mark(game, NT_GAME_DRAW_SCORCHMARK, cp->x, cp->y);
+            nt_game_spawn_explosion_typed(game, cp->x, cp->y, NT_EXPLO_MEAT);
+            cp->active = 0u;
+        }
+        /* her call: everything goes up on the one press, the bodies and the ghost with the corpses (the
+           original holds the body back 30 ticks, MeltGhost/Create_0.gml) */
+        if (body) melting_explode(game, body->x, body->y, false);
+        if (mate) melting_explode(game, mate->x, mate->y, false);
+        game->melt_last = 255u;
+        game->melt_x = melting->x; game->melt_y = melting->y;
+        game->melt_show = 28u; /* sprMeltGhost: 11 frames at 0.4 */
     }
 }
 
@@ -172,14 +217,18 @@ static void step_core(NtGame *game, NtGameInput input)
         /* Co-op: the run ends when BOTH players are down. While the partner lives, a fallen player 0 just sits out. */
         const bool team_alive = game->active_player_count > 1u && partner_alive(game);
         p0_down = player && player->hp <= 0 && !chicken_headless && team_alive;
-        if (player && player->hp <= 0 && !chicken_headless && !team_alive) {
+        game->team_down = player && player->hp <= 0 && !chicken_headless && !team_alive;
+        if (game->team_down) {
             if (game->player_death_animation_ticks) {
                 --game->player_death_animation_ticks;
                 if (!game->player_death_animation_ticks) game->game_over = true;
             } else game->game_over = true;
             /* Build-only restart confirmation; GameOver buttons/menu are not ported. */
-            if (game->game_over && input.fire_pressed) restart_simple_level(game);
-            return;
+            if (game->game_over && input.fire_pressed) { restart_simple_level(game); return; }
+            /* As the original: the world keeps running, the fallen mutant does nothing more. */
+            p0_down = true;
+                memset(&input, 0, sizeof(input));
+            game->input = input;
         }
     }
     if (!p0_down) player_swap_weapons(game, input);
@@ -200,14 +249,16 @@ static void step_core(NtGame *game, NtGameInput input)
     game->ai_ref_valid = 0u;
     update_bosses(game);
     rebuild_enemy_grid(game);
-    resolve_enemy_player_contacts(game);
+    if (!game->team_down) resolve_enemy_player_contacts(game);
     update_projectiles(game);
     update_blasts(game);
     service_enemy_queue(game);
     service_pending_pickup(game);
     service_want_popo(game);
-    update_portal(game);
-    update_drop_pickups(game);
+    if (!game->team_down) {
+        update_portal(game);
+        update_drop_pickups(game);
+    }
     update_ability_entities(game);
     update_decor(game);
     player_recoil_decay(game);
@@ -225,12 +276,18 @@ static void step_core(NtGame *game, NtGameInput input)
         if (gp && gw && gw->is_golden &&
             nt_rng_bounded(&game->rng, 11u + nt_rng_bounded(&game->rng, 30u)) <= 2u) {
             const float r = game->aim_degrees * NT_PI / 180.0f;
-            spawn_weapon_fx(game, 57u,
+            spawn_weapon_fx(game, NT_FX_GOLD_SPARKLE,
                 gp->x + rng_range(&game->rng, -6.0f, 6.0f) + cosf(r) * 4.0f,
                 gp->y + rng_range(&game->rng, -6.0f, 6.0f) - sinf(r) * 4.0f, 0.0f, 0.0f, 0.0f, 13u);
         }
     }
     if (!p0_down) player_reload_tick(game);
+}
+
+/* What an enemy sees: with everybody down there is no one to chase or aim at. */
+static const NtEntity *ai_player(const NtGame *game)
+{
+    return game->team_down ? NULL : nt_game_player(game);
 }
 
 const NtEntity *nt_game_player(const NtGame *game)
@@ -241,8 +298,8 @@ const NtEntity *nt_game_player(const NtGame *game)
     if (game->active_player_count < 2u || !game->ai_ref_valid) return a;
     /* An enemy is updating in co-op: it answers to the nearest living player (a tie goes to player 0). */
     b = nt_entity_get_const(&game->entities, game->partner.player);
-    if (!b || b->hp <= 0) return a;
-    if (!a || a->hp <= 0) return b;
+    if (!b || (b->hp <= 0 && !game->partner.state.headless)) return a;
+    if (!a || (a->hp <= 0 && !game->players[0].headless)) return b;
     {
         const float ax = a->x - game->ai_ref_x, ay = a->y - game->ai_ref_y;
         const float bx = b->x - game->ai_ref_x, by = b->y - game->ai_ref_y;
@@ -263,7 +320,8 @@ const NtEntity *nt_game_camera_target(const NtGame *game, unsigned local)
     if (game->active_player_count < 2u) return nt_entity_get_const(&game->entities, game->player);
     own = nt_game_player_n(game, local ? 1u : 0u);
     other = nt_game_player_n(game, local ? 0u : 1u);
-    if (own && (own->hp > 0 || !other || other->hp <= 0)) return own; /* a downed player watches the other */
+    if (own && (own->hp > 0 || (local ? game->partner.state.headless : game->players[0].headless) ||
+        !other || other->hp <= 0)) return own; /* a downed player watches the other */
     return other ? other : nt_entity_get_const(&game->entities, game->player);
 }
 
@@ -300,16 +358,18 @@ static void hazard_hurt_one(NtGame *game, void *arg)
 {
     Hazard *h = (Hazard *)arg;
     const NtEntity *pl = nt_game_player(game);
-    float angle;
+    float angle, damage = h->damage;
     if (!pl || hypotf(pl->x - h->x, pl->y - h->y) > h->radius) return;
     if (game->active_player_count > 1u && pl->hp <= 0) return; /* a ghost */
     if ((h->immunity & NT_HAZARD_FROG) && game->player_race_id == NT_RACE_FROG) return;
-    if ((h->immunity & NT_HAZARD_BOILING_VEINS) && nt_game_has_mutation(game, NT_MUT_BOILING_VEINS) && pl->hp <= 4)
-        return;
+    if ((h->immunity & NT_HAZARD_BOILING_VEINS) && nt_game_has_mutation(game, NT_MUT_BOILING_VEINS)) {
+        damage = fminf(damage, (float)pl->hp - 4.0f); /* it never takes the player below 4 HP */
+        if (damage <= 0.0f) return;
+    }
     angle = isnan(h->angle) ? atan2f(-(pl->y - h->y), pl->x - h->x) * 180.0f / NT_PI : h->angle;
     h->hit = true;
     game->damage_source = h->cause;
-    (void)nt_game_damage_player(game, h->damage, angle);
+    (void)nt_game_damage_player(game, damage, angle);
 }
 
 static bool hazard_hurt(NtGame *game, float x, float y, float radius, float damage, float angle,
@@ -344,7 +404,17 @@ static void step_partner_turn(NtGame *game, NtGameInput input)
     game->partner_in_turn = 1u;
     game->input = input;
     pl = nt_entity_get(&game->entities, game->player);
-    if (pl && pl->hp > 0) {
+    if (pl && game->portal_entering) { /* whoever steps in takes the other one along, fallen or not */
+        pl->x = game->portal_x;
+        pl->y = game->portal_y;
+        pl->vx = pl->vy = 0.0f;
+        game->partner_in_turn = 0u;
+        nt_player_slot_save(game, &game->partner);
+        nt_player_slot_load(game, &first);
+        return;
+    }
+    /* players[0] is the partner here; a headless Chicken keeps playing at 0 hp. */
+    if (pl && (pl->hp > 0 || game->players[0].headless)) {
         if (input.pickup_pressed) (void)nt_game_pickup_nearest(game);
         player_swap_weapons(game, input);
         player_health_fx(game);
@@ -355,9 +425,11 @@ static void step_partner_turn(NtGame *game, NtGameInput input)
         }
         if (game->portal_active && !game->portal_entering && !game->portal_spawn_ticks) {
             /* Adaptation: when the partner reaches the exit portal the whole team goes through it. */
+            const NtGamePortal *ex = nt_game_portal_first_exit(game);
+            const float reach = ex && ex->kind == NT_PORTAL_BIG ? 48.0f : 16.0f;
             NtEntity *p0 = nt_entity_get(&game->entities, first.player);
-            if (p0 && p0->hp > 0 && fabsf(game->portal_x - pl->x) <= 16.0f + nt_player_mask_extents[0] &&
-                fabsf(game->portal_y - pl->y) <= 16.0f + nt_player_mask_extents[2]) {
+            if (p0 && fabsf(game->portal_x - pl->x) <= reach + nt_player_mask_extents[0] &&
+                fabsf(game->portal_y - pl->y) <= reach + nt_player_mask_extents[2]) {
                 p0->x = game->portal_x;
                 p0->y = game->portal_y;
             }

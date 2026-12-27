@@ -7,7 +7,7 @@ static const char *const keys[NT_SETTING_COUNT] = {
     "autoaim", "volume", "music", "sfx", "ambient", "screenshake", "clock", "area",
     "bossintro", "autopause", "language", "keyfire", "keyactive", "keyswap", "keypickup",
     "keyhorn", "crosshair", "sideart", "freeze", "aimreticle", "touchcard",
-    "coopcolor", "tutorial"
+    "coopcolor", "tutorial", "aspect"
 };
 
 void nt_settings_default(NtSettings *settings)
@@ -26,6 +26,7 @@ void nt_settings_default(NtSettings *settings)
     settings->percent[NT_SETTING_KEY_HORN] = NT_BUTTON_X;
     settings->percent[NT_SETTING_AIM_RETICLE] = 0u;
     settings->percent[NT_SETTING_COOP_COLOR] = 0u;
+    settings->percent[NT_SETTING_ASPECT] = 0u;
 }
 
 bool nt_settings_is_toggle(NtSettingId id)
@@ -42,6 +43,7 @@ unsigned nt_settings_choice_max(NtSettingId id)
     if (id == NT_SETTING_CROSSHAIR) return NT_SETTINGS_CROSSHAIRS - 1;
     if (id == NT_SETTING_SIDEART) return NT_SETTINGS_SIDEARTS - 1;
     if (id == NT_SETTING_COOP_COLOR) return NT_SETTINGS_COOP_COLORS - 1;
+    if (id == NT_SETTING_ASPECT) return 1u;
     return 0u;
 }
 
@@ -145,7 +147,7 @@ size_t nt_settings_format(const NtSettings *settings, char *out, size_t size)
 void nt_settings_audio(const NtSettings *settings, NtAudioSettings *out)
 {
     if (!settings || !out) return;
-    out->master = (float)settings->percent[NT_SETTING_MASTER] / 100.0f;
+    out->master = 1.0f; /* no master slider: the console has its own volume control */
     out->music = (float)settings->percent[NT_SETTING_MUSIC] / 100.0f;
     out->sfx = (float)settings->percent[NT_SETTING_SFX] / 100.0f;
     out->ambient = (float)settings->percent[NT_SETTING_AMBIENT] / 100.0f;
@@ -158,14 +160,14 @@ const char *nt_settings_label(NtSettingId id, bool english)
         "VOLUMEN AMBIENTAL", "VIBR. DE PANTALLA", "MOSTRAR CRONÓMETRO", "MOSTRAR ÁREA",
         "INTRO. DE JEFES", "PAUSA AUTO.", "IDIOMA", "DISPARAR", "ACTIVA", "CAMBIAR", "RECOGER/USAR",
         "BOCINA DE Y.V", "MIRILLA", "DECORACIÓN", "PAUSA AL IMPACTO", "MIRILLA AUTO-APUNTADO", "TÁCTIL: ARMAS/OBJETOS",
-        "COLOR CO-OP", "JUGAR TUTORIAL"
+        "COLOR CO-OP", "JUGAR TUTORIAL", "RELACIÓN DE ASPECTO"
     };
     static const char *const en[NT_SETTING_COUNT] = {
         "AUTO-AIM", "MASTER VOLUME", "MUSIC VOLUME", "SOUND VOLUME", "AMBIENT VOLUME",
         "SCREENSHAKE", "SHOW TIMER", "SHOW AREA", "BOSS INTROS", "AUTO PAUSE", "LANGUAGE",
         "FIRE", "ACTIVE", "SWAP", "PICK UP/USE",
         "Y.V HORN", "CROSSHAIR", "SIDE ART", "FREEZE FRAMES", "AUTO-AIM RETICLE", "TOUCH: WEAPONS/ITEMS",
-        "CO-OP COLOR", "PLAY TUTORIAL"
+        "CO-OP COLOR", "PLAY TUTORIAL", "ASPECT RATIO"
     };
     if ((unsigned)id >= NT_SETTING_COUNT) return "";
     return english ? en[id] : es[id];

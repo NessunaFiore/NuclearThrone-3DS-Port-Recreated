@@ -338,6 +338,12 @@ static void test_allies_take_explosions(void)
     g_game.allies[0].hp = g_game.allies[0].max_hp = 30;
     g_game.allies[0].x = g_game.allies[0].y = 64.0f;
     nt_game_spawn_explosion_typed(&g_game, 66.0f, 64.0f, NT_EXPLO_NORMAL);
+    {
+        NtGameInput inp;
+        unsigned t;
+        memset(&inp, 0, sizeof(inp));
+        for (t = 0u; t < 5u; ++t) nt_game_step(&g_game, inp);
+    }
     assert(g_game.allies[0].hp < 30);
 }
 
@@ -423,6 +429,8 @@ static void test_prioridad_a_crowns_gold_and_death(void)
     }
     assert(nt_game_spawn_area_population(&g_game, g_flags, 24u * 24u, 24u, 1, 1u, 3u, 2u, 0x4401u));
     assert(g_game.want_van_active == 1u && g_game.want_van_remaining == 1u); /* loops(2) - hardmode(1) = 1 */
+    assert(nt_game_spawn_area_population(&g_game, g_flags, 24u * 24u, 24u, 1, 1u, 3u, 10u, 0x4402u));
+    assert(g_game.want_van_remaining == 9u); /* one per loop, with no cap at 4 */
 }
 
 /* scr_hit.gml:20 nexthurt = current_frame + 6: one 8-tick slash lands at most twice. */

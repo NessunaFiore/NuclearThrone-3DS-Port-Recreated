@@ -24,10 +24,9 @@ static void big_guardian_burst(NtGame *game, float x, float y)
     unsigned r, s;
     clear_walls_box(game, x, y, 32.0f);
     emit_sfx(game, NT_SND_sndBigBallExplo, NT_SFX_PLAY);
-    if (game->current_area_id == 7) throne_want_statue(game, x, y, 40.0f);
     for (r = 0u; r < 4u; ++r) {
         for (s = 0u; s < count; ++s) {
-            (void)queue_hostile_projectile(game, x, y, ang, spd, 5.0f, 14u);
+            (void)queue_hostile_projectile(game, x, y, ang, spd, 5.0f, NT_FOE_SHOT_GUARDIAN_BULLET);
             ang += 360.0f / (float)count;
         }
         spd += 0.5f;
@@ -124,7 +123,7 @@ static void update_boss_nothing2(NtGame *game, NtGameBoss *b, const NtEntity *pl
             emit_sfx(game, NT_SND_sndBigBallFire, NT_SFX_PLAY);
             b->aim_deg = tdir + (30.0f + rng_range(&game->rng, 0.0f, 10.0f)) * (float)b->turn;
             (void)queue_hostile_projectile(game, b->x, b->y, b->aim_deg,
-                5.0f + rng_range(&game->rng, 0.0f, 1.0f), 12.0f, 21u);
+                5.0f + rng_range(&game->rng, 0.0f, 1.0f), 12.0f, NT_FOE_SHOT_BIG_GUARDIAN_BULLET);
             b->turn = (int8_t)(-b->turn);
             if (b->shots_fired >= 2u + loops) {
                 b->shots_fired = 0u;
@@ -138,7 +137,7 @@ static void update_boss_nothing2(NtGame *game, NtGameBoss *b, const NtEntity *pl
             b->x += cosf(tdir * NT_PI / 180.0f) * 1.5f;
             b->y -= sinf(tdir * NT_PI / 180.0f) * 1.5f;
             for (k = 0u; k < cnt; ++k) {
-                (void)queue_hostile_projectile(game, b->x, b->y, b->aim_deg, 8.0f, 5.0f, 32u);
+                (void)queue_hostile_projectile(game, b->x, b->y, b->aim_deg, 8.0f, 5.0f, NT_FOE_SHOT_THRONE2_BULLET);
                 b->aim_deg += 360.0f / (float)cnt;
             }
             b->walk_ticks = 0u;
@@ -159,7 +158,7 @@ static void update_boss_nothing2(NtGame *game, NtGameBoss *b, const NtEntity *pl
             emit_sfx(game, NT_SND_sndNothing2Ball, NT_SFX_PLAY);
             for (k = 0u; k < cnt; ++k) {
                 (void)queue_hostile_projectile(game, b->x, b->y, ang,
-                    4.0f + rng_range(&game->rng, 0.0f, 6.0f), 12.0f, 31u);
+                    4.0f + rng_range(&game->rng, 0.0f, 6.0f), 12.0f, NT_FOE_SHOT_THRONE2_BALL);
                 ang += 360.0f / (float)cnt;
             }
             b->turn = (int8_t)(-b->turn);
@@ -196,6 +195,7 @@ static void van_drive(NtGame *game, NtGameBoss *b)
     if (b->phase >= 2u || b->bounces == 0u)
         b->vx = fabsf(b->vx) <= 1.0f ? 0.0f : b->vx - (b->vx > 0.0f ? 1.0f : -1.0f);
     if (b->vx == 0.0f) return;
+    if (boss_snared(game, b)) return; /* Tangle/Collision_enemy.gml puts it back every tick: it stays put */
     nx = b->x + b->vx;
     if (nx < (float)NT_GAME_TILE_SIZE ||
         (game->map_width && nx > (float)(game->map_width - 1u) * NT_GAME_TILE_SIZE)) {
@@ -231,10 +231,15 @@ static void update_boss_van(NtGame *game, NtGameBoss *b, const NtEntity *pl)
             puff->x = b->x + rng_range(&game->rng, -32.0f, 32.0f);
             puff->y = b->y + rng_range(&game->rng, -32.0f, 32.0f);
             puff->life_frames = 12u;
-            puff->bullet_hit = 19u;
+            puff->bullet_hit = NT_FX_DUST;
         }
-        (void)queue_hostile_projectile(game, b->x + rng_range(&game->rng, -32.0f, 32.0f),
-            b->y + rng_range(&game->rng, -32.0f, 32.0f), 0.0f, 0.0f, 2.0f, 33u);
+        spawn_blue_flames(game, b->x, b->y, 1u, 32.0f);
+    }
+    if (b->phase == 0u && pl && b->alarm0 > 1u &&
+        (b->x - pl->x) * (b->facing_right ? 1.0f : -1.0f) > 48.0f) {
+        /* Adaptation: the original runs up to 400 px and leaves the screen. Once past the player it brakes. */
+        b->alarm0 = 1u;
+        b->bounces = 0u;
     }
     van_drive(game, b);
     if (b->phase == 0u) {
@@ -303,7 +308,7 @@ bool nt_game_try_board_van(NtGame *game)
         if (!game->boss_used[i] || !b->active || b->dead || b->boss_id != NT_BOSS_VAN) continue;
         if (b->phase == 2u && b->loops <= 2u && hypotf(pl->x - b->x, pl->y - b->y) <= 44.0f) {
             /* Player/Collision_Van.gml: the HQ can be tried once per run. */
-            if (game->tried_hq) {
+            if (game->tried_hq && game->current_area_id != 106) {
                 (void)nt_game_damage_boss(game, i, 100000.0f);
                 return true;
             }
@@ -363,6 +368,7 @@ void nt_game_trigger_secret_event(NtGame *game, NtSecretEventKind kind, float x,
         if (game->cuz_active && !game->cuz_crying)
             emit_sfx(game, NT_SND_sndCuzCryNew, NT_SFX_PLAY);
         game->cuz_crying = 1u;
+        game->cuz_cry_ticks = 120u; /* the first cry (sndCuzCryNew) has ended by then */
         break;
     case NT_SEVENT_THRONE_STATUE:
         /* ThroneStatue/Destroy_0.gml:5-7: repeat(1 + loops) spawn Guardian! */
@@ -458,8 +464,8 @@ static void update_boss_last(NtGame *game, NtGameBoss *b, const NtEntity *pl)
             b->aim_deg += 9.0f;
             for (k = 0u; k < 4u; ++k) {
                 const float a = b->aim_deg + 90.0f * (float)k;
-                (void)queue_hostile_projectile(game, b->x, b->y, a, 4.0f, 3.0f, 9u);
-                (void)queue_hostile_projectile(game, b->x, b->y, -a, 4.0f, 3.0f, 9u);
+                (void)queue_hostile_projectile(game, b->x, b->y, a, 4.0f, 3.0f, NT_FOE_SHOT_IDPD_BULLET);
+                (void)queue_hostile_projectile(game, b->x, b->y, -a, 4.0f, 3.0f, NT_FOE_SHOT_IDPD_BULLET);
             }
         } else {
             const float r = b->aim_deg * NT_PI / 180.0f;
@@ -469,10 +475,10 @@ static void update_boss_last(NtGame *game, NtGameBoss *b, const NtEntity *pl)
             emit_sfx(game, NT_SND_sndGruntFire, NT_SFX_PLAY);
             if (b->alarm5 > 0u) ++b->alarm5;
             spread = (float)b->ammo * 5.0f + 16.0f;
-            (void)queue_hostile_projectile(game, b->x, b->y, b->aim_deg - spread, 12.0f, 3.0f, 9u);
-            (void)queue_hostile_projectile(game, b->x, b->y, b->aim_deg - spread * 0.5f, 12.0f, 3.0f, 9u);
-            (void)queue_hostile_projectile(game, b->x, b->y, b->aim_deg + spread * 0.5f, 12.0f, 3.0f, 9u);
-            (void)queue_hostile_projectile(game, b->x, b->y, b->aim_deg + spread, 12.0f, 3.0f, 9u);
+            (void)queue_hostile_projectile(game, b->x, b->y, b->aim_deg - spread, 12.0f, 3.0f, NT_FOE_SHOT_IDPD_BULLET);
+            (void)queue_hostile_projectile(game, b->x, b->y, b->aim_deg - spread * 0.5f, 12.0f, 3.0f, NT_FOE_SHOT_IDPD_BULLET);
+            (void)queue_hostile_projectile(game, b->x, b->y, b->aim_deg + spread * 0.5f, 12.0f, 3.0f, NT_FOE_SHOT_IDPD_BULLET);
+            (void)queue_hostile_projectile(game, b->x, b->y, b->aim_deg + spread, 12.0f, 3.0f, NT_FOE_SHOT_IDPD_BULLET);
             if (!blocked(game, b->x - cosf(r) * 0.5f, b->y + sinf(r) * 0.5f)) { /* recoil */
                 b->x -= cosf(r) * 0.5f;
                 b->y += sinf(r) * 0.5f;
@@ -663,7 +669,7 @@ static void update_last_ball(NtGame *game, const NtEntity *pl)
     for (ring = 0u; ring < 8u; ++ring)
         for (k = 0u; k < 10u; ++k)
             (void)queue_hostile_projectile(game, game->last_ball_x, game->last_ball_y,
-                base + 36.0f * (float)k, 4.0f + 0.6f * (float)ring, 3.0f, 9u);
+                base + 36.0f * (float)k, 4.0f + 0.6f * (float)ring, 3.0f, NT_FOE_SHOT_IDPD_BULLET);
 }
 
 /* The knockback of a blast carries a boss out of it, as fast as its Other_10.gml speed cap
@@ -692,31 +698,245 @@ static void boss_apply_push(NtGame *game, NtGameBoss *b)
     b->push_y *= left;
 }
 
-static void update_bosses(NtGame *game)
+static void step_want_van(NtGame *game, const NtEntity *pl)
 {
-    step_throne2(game);
-    size_t i;
-    const NtEntity *pl = nt_game_player(game);
-    if (!game) return;
-    game->van_can_board = 0u;
-    update_last_ball(game, pl);
-    if (game->cuz_active) step_cuz(game);
-    /* WantVan/Step_0.gml: few enemies left and canspawn (an IDPD died). */
-    if (game->want_van_active && game->want_van_canspawn && pl && nt_game_live_enemies(game) <=
-            (size_t)game->want_van_enemies * game->want_van_pct / 100u) {
+    unsigned van, next = 0u;
+    if (!game->want_van_active || !game->want_van_canspawn || !pl || !game->want_van_remaining) return;
+    for (van = 1u; van < game->want_van_remaining; ++van)
+        if (game->want_van_pct[van] > game->want_van_pct[next]) next = van; /* the one due first */
+    if (nt_game_live_enemies(game) <= (size_t)game->want_van_enemies * game->want_van_pct[next] / 100u) {
         float vx = pl->x + 112.0f, vy = pl->y;
         (void)find_open_boss_floor(game, pl->x, pl->y, 96.0f, 120.0f, &vx, &vy);
         (void)nt_game_portal_spawn(game, NT_PORTAL_VAN_SPAWN, vx, vy, false);
         game->want_van_canspawn = 0u;
-        if (game->want_van_remaining > 1u) {
-            --game->want_van_remaining;
-            game->want_van_enemies = (uint16_t)nt_game_live_enemies(game);
-            game->want_van_pct = (uint8_t)(20u + nt_rng_bounded(&game->rng, 41u));
-        } else {
-            game->want_van_active = 0u;
-            game->want_van_remaining = 0u;
-        }
+        --game->want_van_remaining;
+        game->want_van_pct[next] = game->want_van_pct[game->want_van_remaining];
+        if (!game->want_van_remaining) game->want_van_active = 0u;
     }
+}
+
+static void step_nothing_death(NtGame *game, NtGameBoss *b)
+{
+    b->anim_slot = b->dead_ticks > 20u ? 23u : 24u;
+    if (b->dead_ticks == 21u) b->image_index = 0.0f;
+    if (b->dead_ticks > 25u && b->dead_ticks % 3u == 0u)
+        nt_game_spawn_explosion_typed(game, b->x + rng_range(&game->rng, -80.0f, 80.0f),
+            b->y + rng_range(&game->rng, -50.0f, 70.0f),
+            nt_rng_bounded(&game->rng, 3u) ? NT_EXPLO_NORMAL : NT_EXPLO_GREEN);
+    if (b->dead_ticks == 20u) {
+        unsigned ek;
+        emit_sfx(game, NT_SND_sndExplosionXL, NT_SFX_PLAY);
+        emit_sfx(game, NT_SND_sndNothingDeath2, NT_SFX_PLAY);
+        for (ek = 0u; ek < 12u; ++ek) /* GML 30; pool budget */
+            nt_game_spawn_explosion_typed(game, b->x + rng_range(&game->rng, -80.0f, 80.0f),
+                b->y + rng_range(&game->rng, -50.0f, 70.0f),
+                ek % 3u == 2u ? NT_EXPLO_GREEN : NT_EXPLO_NORMAL);
+        spawn_ground_flames(game, b->x, b->y, 20u);
+        (void)nt_game_spawn_rads(game, b->x, b->y, 200u); /* 20 BigRad */
+    }
+    /* NothingDeath/Alarm_0: with a generator left standing you take the throne. */
+    if (b->dead_ticks == 20u && !game->debug_map_active && game->throne_generators_broken < 4u)
+        win_begin(game, NT_WIN_THRONE, NT_WIN_SEAT, b->x, b->y + 8.0f, 900u);
+    if (b->dead_ticks == 1u) /* NothingDeath/Alarm_1 */
+        if (!game->debug_map_active && game->win_state == NT_WIN_NONE) {
+        (void)nt_game_portal_spawn(game, NT_PORTAL_BIG, b->x + 16.0f, b->y + 16.0f, false);
+        game->portal_active = true;
+        game->portal_x = b->x + 16.0f;
+        game->portal_y = b->y + 16.0f;
+    }
+}
+
+static void step_bigdog_death(NtGame *game, NtGameBoss *b)
+{
+    /* BigDogExplo/Step_0 + Alarm_0: 50 ticks of random blasts, then the big one. */
+    if (nt_rng_bounded(&game->rng, 8u) == 0u) {
+        nt_game_spawn_explosion_typed(game, b->x + rng_range(&game->rng, -24.0f, 24.0f),
+            b->y + rng_range(&game->rng, -24.0f, 24.0f), NT_EXPLO_NORMAL);
+        if (nt_rng_bounded(&game->rng, 4u) == 0u)
+            nt_game_spawn_explosion_typed(game, b->x + rng_range(&game->rng, -12.0f, 12.0f),
+                b->y + rng_range(&game->rng, -12.0f, 12.0f), NT_EXPLO_SMALL);
+    }
+    if (b->dead_ticks == 1u) {
+        unsigned ek;
+        for (ek = 0u; ek < 32u; ++ek) {
+            nt_game_spawn_explosion_typed(game, b->x + rng_range(&game->rng, -32.0f, 32.0f),
+                b->y + rng_range(&game->rng, -32.0f, 32.0f), NT_EXPLO_SMALL);
+            nt_game_spawn_explosion_typed(game, b->x + rng_range(&game->rng, -48.0f, 48.0f),
+                b->y + rng_range(&game->rng, -48.0f, 48.0f), NT_EXPLO_NORMAL);
+        }
+        for (ek = 0u; ek < 20u; ++ek)
+            spawn_ground_flames(game, b->x + rng_range(&game->rng, -64.0f, 64.0f),
+                b->y + rng_range(&game->rng, -64.0f, 64.0f), 1u);
+        emit_sfx(game, NT_SND_sndExplosionXL, NT_SFX_PLAY);
+        for (ek = 0u; ek < 6u; ++ek) {
+            NtGameCorpse *piece = (NtGameCorpse *)nt_ring_push(&game->corpse_ring);
+            const float a = rng_range(&game->rng, 0.0f, 360.0f) * NT_PI / 180.0f;
+            const float s = rng_range(&game->rng, 10.0f, 16.0f);
+            if (!piece) break;
+            memset(piece, 0, sizeof(*piece));
+            piece->x = b->x; piece->y = b->y;
+            piece->vx = cosf(a) * s; piece->vy = -sinf(a) * s;
+            piece->name = "ScrapBoss";
+            piece->frame_count = 6u;
+            piece->image_index = (float)ek;
+            piece->still = nt_rng_bounded(&game->rng, 2u) ? 2u : 1u; /* xscale -1 */
+            piece->active = 1u;
+            /* Corpse/Create_0 alarm[0] = 90, then the portal at the piece. */
+            game->portal_candidate_valid = true;
+            game->portal_candidate_x = piece->x;
+            game->portal_candidate_y = piece->y;
+            game->portal_candidate_delay = 90u;
+            game->portal_candidate_corpse_index =
+                (uint8_t)(piece - game->corpse_storage);
+        }
+        b->active = 0u; /* corpse = false: only the pieces remain */
+    }
+}
+
+static bool step_lilhunter_death(NtGame *game, NtGameBoss *b)
+{
+    lilhunter_step_death(game, b);
+    /* LilHunterDie: sprLilHunterHurt, image_angle = direction - 90, Smoke each step. */
+    b->anim_slot = 30u;
+    if (b->dead_ticks > 1u)
+        spawn_weapon_fx(game, NT_FX_DUST, b->x, b->y, 0.0f, 0.0f, 0.0f, 10u);
+    else {
+        /* Destroy: a Corpse with sprLilHunterDead stays. */
+        NtGameCorpse *body = (NtGameCorpse *)nt_ring_push(&game->corpse_ring);
+        if (body) {
+            memset(body, 0, sizeof(*body));
+            body->x = b->x; body->y = b->y;
+            body->name = "LilHunterDead";
+            body->frame_count = 3u;
+            body->active = 1u;
+        }
+        b->active = 0u;
+        b->dead_ticks = 0u;
+        return true;
+    }
+    return false;
+}
+
+static void step_nothing2_death(NtGame *game, NtGameBoss *b)
+{
+    b->anim_slot = 3u;
+    if (b->dead_ticks > 5u && nt_rng_bounded(&game->rng, 3u) == 0u) {
+        static const NtExplosionKind kinds[3] = {NT_EXPLO_NORMAL, NT_EXPLO_GREEN, NT_EXPLO_SMALL};
+        nt_game_spawn_explosion_typed(game, b->x + rng_range(&game->rng, -100.0f, 100.0f),
+            b->y + rng_range(&game->rng, -100.0f, 100.0f), kinds[nt_rng_bounded(&game->rng, 3u)]);
+    }
+    if (b->dead_ticks == 1u) {
+        unsigned ek;
+        emit_sfx(game, NT_SND_sndNothingDeath2, NT_SFX_PLAY);
+        emit_sfx(game, NT_SND_sndExplosionL, NT_SFX_PLAY);
+        emit_sfx(game, NT_SND_sndNothing2Dead, NT_SFX_PLAY);
+        for (ek = 0u; ek < 30u; ++ek)
+            nt_game_spawn_explosion_typed(game, b->x + rng_range(&game->rng, -64.0f, 64.0f),
+                b->y + rng_range(&game->rng, -50.0f, 50.0f), NT_EXPLO_GREEN);
+        (void)nt_game_spawn_rads_ex(game, b->x, b->y, 100u, 0.0f, 0.0f, true, false, 0u);
+        for (ek = 0u; ek < 5u; ++ek) {
+            NtGameCorpse *part = (NtGameCorpse *)nt_ring_push(&game->corpse_ring);
+            const float a = rng_range(&game->rng, 0.0f, 360.0f) * NT_PI / 180.0f;
+            const float s = rng_range(&game->rng, 10.0f, 16.0f);
+            if (!part) break;
+            memset(part, 0, sizeof(*part));
+            part->x = b->x; part->y = b->y;
+            part->vx = cosf(a) * s; part->vy = -sinf(a) * s;
+            part->name = "Nothing2Part";
+            part->frame_count = 5u;
+            part->image_index = (float)ek;
+            part->still = 1u;
+            part->active = 1u;
+        }
+        if (!game->debug_map_active) {
+            (void)nt_game_portal_spawn(game, NT_PORTAL_BIG, b->x, b->y, false);
+            game->portal_active = true;
+            game->portal_x = b->x;
+            game->portal_y = b->y;
+        }
+        b->active = 0u;
+    }
+}
+
+static bool step_frog_queen_death(NtGame *game, NtGameBoss *b)
+{
+    b->anim_slot = 23u;
+    if (b->dead_ticks == 1u) {
+        const float a0 = rng_range(&game->rng, 0.0f, 360.0f);
+        unsigned k;
+        emit_sfx(game, NT_SND_sndBallMamaDead2, NT_SFX_PLAY);
+        spawn_acid_streaks(game, b->x, b->y, a0, 40u, 9.0f); /* GML 80; ring budget */
+        for (k = 0u; k < 80u; ++k)
+            (void)queue_hostile_projectile(game, b->x, b->y, a0 + 4.5f * (float)k, 4.0f, 2.0f, NT_FOE_SHOT_BULLET2);
+        for (k = 0u; k < 4u; ++k)
+            clear_walls_box(game, b->x + (k & 1u ? 32.0f : -32.0f), b->y + (k & 2u ? 32.0f : -32.0f), 32.0f);
+        /* FrogQueenDeath/Other_7: a Corpse with the grey sprFrogQueenDead stays. */
+        {
+            NtGameCorpse *body = (NtGameCorpse *)nt_ring_push(&game->corpse_ring);
+            if (body) {
+                memset(body, 0, sizeof(*body));
+                body->x = b->x; body->y = b->y;
+                body->name = "FrogQueenDead";
+                body->frame_count = 3u;
+                body->active = 1u;
+                game->portal_candidate_valid = true;
+                game->portal_candidate_x = b->x;
+                game->portal_candidate_y = b->y;
+                game->portal_candidate_delay = 30u;
+                game->portal_candidate_corpse_index =
+                    (uint8_t)(body - game->corpse_storage);
+            }
+        }
+        b->active = 0u;
+        b->dead_ticks = 0u;
+        return true;
+    }
+    return false;
+}
+
+static void update_boss_kind(NtGame *game, const NtEntity *pl, NtGameBoss *b)
+{
+    if (b->boss_id == NT_BOSS_BANDIT) {
+        update_boss_bandit(game, b, pl);
+    } else if (b->boss_id == NT_BOSS_SCRAP) {
+        update_boss_scrap(game, b, pl);
+    } else if (b->boss_id == NT_BOSS_LIL_HUNTER) {
+        update_boss_lilhunter(game, b, pl);
+    } else if (b->boss_id == NT_BOSS_FROG_QUEEN) {
+        update_boss_frog_queen(game, b, pl);
+    } else if (b->boss_id == NT_BOSS_HYPER_CRYSTAL) {
+        update_boss_hyper_crystal(game, b, pl);
+    } else if (b->boss_id == NT_BOSS_TECHNOMANCER) {
+        update_boss_technomancer(game, b, pl);
+    } else if (b->boss_id == NT_BOSS_NOTHING) {
+        update_boss_nothing(game, b, pl);
+    } else if (b->boss_id == NT_BOSS_NOTHING2) {
+        update_boss_nothing2(game, b, pl);
+    } else if (b->boss_id == NT_BOSS_VAN) {
+        update_boss_van(game, b, pl);
+    } else if (b->boss_id == NT_BOSS_LAST) {
+        update_boss_last(game, b, pl);
+    } else {
+        b->anim_slot = b->hurt_ticks > 0u ? 2u : 0u;
+        if (b->alarm0 > 0u) --b->alarm0;
+        if (b->alarm1 > 0u) --b->alarm1;
+        if (b->alarm2 > 0u) --b->alarm2;
+        if (b->alarm3 > 0u) --b->alarm3;
+    }
+}
+
+static void update_bosses(NtGame *game)
+{
+    step_throne2(game);
+    size_t i;
+    const NtEntity *pl = ai_player(game); /* nobody left standing: the bosses have no target */
+    if (!game) return;
+    game->van_can_board = 0u;
+    update_last_ball(game, pl);
+    if (game->cuz_active) step_cuz(game);
+    step_cuz_crying(game);
+    /* WantVan/Step_0.gml: few enemies left and canspawn (an IDPD died). */
+    step_want_van(game, pl);
     update_want_boss(game, pl);
     update_want_lil_hunter(game, pl);
     update_popo_revive(game);
@@ -732,171 +952,19 @@ static void update_bosses(NtGame *game)
             b->anim_slot = (b->boss_id == NT_BOSS_SCRAP && b->dead_ticks > 1u) ? 31u : 3u;
             if (b->boss_id == NT_BOSS_TECHNOMANCER) b->anim_slot = (uint8_t)(20u + b->phase);
             if (b->boss_id == NT_BOSS_NOTHING) { /* NothingDeath/Step_0 + Alarm_0 */
-                b->anim_slot = b->dead_ticks > 20u ? 23u : 24u;
-                if (b->dead_ticks == 21u) b->image_index = 0.0f;
-                if (b->dead_ticks > 25u && b->dead_ticks % 3u == 0u)
-                    nt_game_spawn_explosion_typed(game, b->x + rng_range(&game->rng, -80.0f, 80.0f),
-                        b->y + rng_range(&game->rng, -50.0f, 70.0f),
-                        nt_rng_bounded(&game->rng, 3u) ? NT_EXPLO_NORMAL : NT_EXPLO_GREEN);
-                if (b->dead_ticks == 20u) {
-                    unsigned ek;
-                    emit_sfx(game, NT_SND_sndExplosionXL, NT_SFX_PLAY);
-                    emit_sfx(game, NT_SND_sndNothingDeath2, NT_SFX_PLAY);
-                    for (ek = 0u; ek < 12u; ++ek) /* GML 30; pool budget */
-                        nt_game_spawn_explosion_typed(game, b->x + rng_range(&game->rng, -80.0f, 80.0f),
-                            b->y + rng_range(&game->rng, -50.0f, 70.0f),
-                            ek % 3u == 2u ? NT_EXPLO_GREEN : NT_EXPLO_NORMAL);
-                    spawn_ground_flames(game, b->x, b->y, 20u);
-                    (void)nt_game_spawn_rads(game, b->x, b->y, 200u); /* 20 BigRad */
-                }
-                /* NothingDeath/Alarm_0: with a generator left standing you take the throne. */
-                if (b->dead_ticks == 20u && !game->debug_map_active && game->throne_generators_broken < 4u)
-                    win_begin(game, NT_WIN_THRONE, NT_WIN_SEAT, b->x, b->y + 8.0f, 900u);
-                if (b->dead_ticks == 1u) /* NothingDeath/Alarm_1 */
-                    if (!game->debug_map_active && game->win_state == NT_WIN_NONE) {
-                    (void)nt_game_portal_spawn(game, NT_PORTAL_BIG, b->x + 16.0f, b->y + 16.0f, false);
-                    game->portal_active = true;
-                    game->portal_x = b->x + 16.0f;
-                    game->portal_y = b->y + 16.0f;
-                }
+                step_nothing_death(game, b);
             }
             if (b->boss_id == NT_BOSS_SCRAP && b->dead_ticks > 0u) {
-                /* BigDogExplo/Step_0 + Alarm_0: 50 ticks of random blasts, then the big one. */
-                if (nt_rng_bounded(&game->rng, 8u) == 0u) {
-                    nt_game_spawn_explosion_typed(game, b->x + rng_range(&game->rng, -24.0f, 24.0f),
-                        b->y + rng_range(&game->rng, -24.0f, 24.0f), NT_EXPLO_NORMAL);
-                    if (nt_rng_bounded(&game->rng, 4u) == 0u)
-                        nt_game_spawn_explosion_typed(game, b->x + rng_range(&game->rng, -12.0f, 12.0f),
-                            b->y + rng_range(&game->rng, -12.0f, 12.0f), NT_EXPLO_SMALL);
-                }
-                if (b->dead_ticks == 1u) {
-                    unsigned ek;
-                    for (ek = 0u; ek < 32u; ++ek) {
-                        nt_game_spawn_explosion_typed(game, b->x + rng_range(&game->rng, -32.0f, 32.0f),
-                            b->y + rng_range(&game->rng, -32.0f, 32.0f), NT_EXPLO_SMALL);
-                        nt_game_spawn_explosion_typed(game, b->x + rng_range(&game->rng, -48.0f, 48.0f),
-                            b->y + rng_range(&game->rng, -48.0f, 48.0f), NT_EXPLO_NORMAL);
-                    }
-                    for (ek = 0u; ek < 20u; ++ek)
-                        spawn_ground_flames(game, b->x + rng_range(&game->rng, -64.0f, 64.0f),
-                            b->y + rng_range(&game->rng, -64.0f, 64.0f), 1u);
-                    emit_sfx(game, NT_SND_sndExplosionXL, NT_SFX_PLAY);
-                    for (ek = 0u; ek < 6u; ++ek) {
-                        NtGameCorpse *piece = (NtGameCorpse *)nt_ring_push(&game->corpse_ring);
-                        const float a = rng_range(&game->rng, 0.0f, 360.0f) * NT_PI / 180.0f;
-                        const float s = rng_range(&game->rng, 10.0f, 16.0f);
-                        if (!piece) break;
-                        memset(piece, 0, sizeof(*piece));
-                        piece->x = b->x; piece->y = b->y;
-                        piece->vx = cosf(a) * s; piece->vy = -sinf(a) * s;
-                        piece->name = "ScrapBoss";
-                        piece->frame_count = 6u;
-                        piece->image_index = (float)ek;
-                        piece->still = nt_rng_bounded(&game->rng, 2u) ? 2u : 1u; /* xscale -1 */
-                        piece->active = 1u;
-                        /* Corpse/Create_0 alarm[0] = 90, then the portal at the piece. */
-                        game->portal_candidate_valid = true;
-                        game->portal_candidate_x = piece->x;
-                        game->portal_candidate_y = piece->y;
-                        game->portal_candidate_delay = 90u;
-                        game->portal_candidate_corpse_index =
-                            (uint8_t)(piece - game->corpse_storage);
-                    }
-                    b->active = 0u; /* corpse = false: only the pieces remain */
-                }
+                step_bigdog_death(game, b);
             }
             if (b->boss_id == NT_BOSS_LIL_HUNTER) {
-                lilhunter_step_death(game, b);
-                /* LilHunterDie: sprLilHunterHurt, image_angle = direction - 90, Smoke each step. */
-                b->anim_slot = 30u;
-                if (b->dead_ticks > 1u)
-                    spawn_weapon_fx(game, 19u, b->x, b->y, 0.0f, 0.0f, 0.0f, 10u);
-                else {
-                    /* Destroy: a Corpse with sprLilHunterDead stays. */
-                    NtGameCorpse *body = (NtGameCorpse *)nt_ring_push(&game->corpse_ring);
-                    if (body) {
-                        memset(body, 0, sizeof(*body));
-                        body->x = b->x; body->y = b->y;
-                        body->name = "LilHunterDead";
-                        body->frame_count = 3u;
-                        body->active = 1u;
-                    }
-                    b->active = 0u;
-                    b->dead_ticks = 0u;
-                    continue;
-                }
+                if (step_lilhunter_death(game, b)) continue;
             }
             if (b->boss_id == NT_BOSS_NOTHING2 && b->dead_ticks > 0u) { /* Nothing2Death */
-                b->anim_slot = 3u;
-                if (b->dead_ticks > 5u && nt_rng_bounded(&game->rng, 3u) == 0u) {
-                    static const NtExplosionKind kinds[3] = {NT_EXPLO_NORMAL, NT_EXPLO_GREEN, NT_EXPLO_SMALL};
-                    nt_game_spawn_explosion_typed(game, b->x + rng_range(&game->rng, -100.0f, 100.0f),
-                        b->y + rng_range(&game->rng, -100.0f, 100.0f), kinds[nt_rng_bounded(&game->rng, 3u)]);
-                }
-                if (b->dead_ticks == 1u) {
-                    unsigned ek;
-                    emit_sfx(game, NT_SND_sndNothingDeath2, NT_SFX_PLAY);
-                    emit_sfx(game, NT_SND_sndExplosionL, NT_SFX_PLAY);
-                    emit_sfx(game, NT_SND_sndNothing2Dead, NT_SFX_PLAY);
-                    for (ek = 0u; ek < 30u; ++ek)
-                        nt_game_spawn_explosion_typed(game, b->x + rng_range(&game->rng, -64.0f, 64.0f),
-                            b->y + rng_range(&game->rng, -50.0f, 50.0f), NT_EXPLO_GREEN);
-                    (void)nt_game_spawn_rads_ex(game, b->x, b->y, 100u, 0.0f, 0.0f, true, false, 0u);
-                    for (ek = 0u; ek < 5u; ++ek) {
-                        NtGameCorpse *part = (NtGameCorpse *)nt_ring_push(&game->corpse_ring);
-                        const float a = rng_range(&game->rng, 0.0f, 360.0f) * NT_PI / 180.0f;
-                        const float s = rng_range(&game->rng, 10.0f, 16.0f);
-                        if (!part) break;
-                        memset(part, 0, sizeof(*part));
-                        part->x = b->x; part->y = b->y;
-                        part->vx = cosf(a) * s; part->vy = -sinf(a) * s;
-                        part->name = "Nothing2Part";
-                        part->frame_count = 5u;
-                        part->image_index = (float)ek;
-                        part->still = 1u;
-                        part->active = 1u;
-                    }
-                    if (!game->debug_map_active) {
-                        (void)nt_game_portal_spawn(game, NT_PORTAL_BIG, b->x, b->y, false);
-                        game->portal_active = true;
-                        game->portal_x = b->x;
-                        game->portal_y = b->y;
-                    }
-                    b->active = 0u;
-                }
+                step_nothing2_death(game, b);
             }
             if (b->boss_id == NT_BOSS_FROG_QUEEN) { /* FrogQueenDeath */
-                b->anim_slot = 23u;
-                if (b->dead_ticks == 1u) {
-                    const float a0 = rng_range(&game->rng, 0.0f, 360.0f);
-                    unsigned k;
-                    emit_sfx(game, NT_SND_sndBallMamaDead2, NT_SFX_PLAY);
-                    spawn_acid_streaks(game, b->x, b->y, a0, 40u, 9.0f); /* GML 80; ring budget */
-                    for (k = 0u; k < 80u; ++k)
-                        (void)queue_hostile_projectile(game, b->x, b->y, a0 + 4.5f * (float)k, 4.0f, 2.0f, 4u);
-                    for (k = 0u; k < 4u; ++k)
-                        clear_walls_box(game, b->x + (k & 1u ? 32.0f : -32.0f), b->y + (k & 2u ? 32.0f : -32.0f), 32.0f);
-                    /* FrogQueenDeath/Other_7: a Corpse with the grey sprFrogQueenDead stays. */
-                    {
-                        NtGameCorpse *body = (NtGameCorpse *)nt_ring_push(&game->corpse_ring);
-                        if (body) {
-                            memset(body, 0, sizeof(*body));
-                            body->x = b->x; body->y = b->y;
-                            body->name = "FrogQueenDead";
-                            body->frame_count = 3u;
-                            body->active = 1u;
-                            game->portal_candidate_valid = true;
-                            game->portal_candidate_x = b->x;
-                            game->portal_candidate_y = b->y;
-                            game->portal_candidate_delay = 30u;
-                            game->portal_candidate_corpse_index =
-                                (uint8_t)(body - game->corpse_storage);
-                        }
-                    }
-                    b->active = 0u;
-                    b->dead_ticks = 0u;
-                    continue;
-                }
+                if (step_frog_queen_death(game, b)) continue;
             }
             if (b->dead_ticks > 0u) --b->dead_ticks;
             continue;
@@ -926,32 +994,13 @@ static void update_bosses(NtGame *game)
             }
         }
         const size_t queued_before = game->pending_hostile_projectile_count;
-        if (b->boss_id == NT_BOSS_BANDIT) {
-            update_boss_bandit(game, b, pl);
-        } else if (b->boss_id == NT_BOSS_SCRAP) {
-            update_boss_scrap(game, b, pl);
-        } else if (b->boss_id == NT_BOSS_LIL_HUNTER) {
-            update_boss_lilhunter(game, b, pl);
-        } else if (b->boss_id == NT_BOSS_FROG_QUEEN) {
-            update_boss_frog_queen(game, b, pl);
-        } else if (b->boss_id == NT_BOSS_HYPER_CRYSTAL) {
-            update_boss_hyper_crystal(game, b, pl);
-        } else if (b->boss_id == NT_BOSS_TECHNOMANCER) {
-            update_boss_technomancer(game, b, pl);
-        } else if (b->boss_id == NT_BOSS_NOTHING) {
-            update_boss_nothing(game, b, pl);
-        } else if (b->boss_id == NT_BOSS_NOTHING2) {
-            update_boss_nothing2(game, b, pl);
-        } else if (b->boss_id == NT_BOSS_VAN) {
-            update_boss_van(game, b, pl);
-        } else if (b->boss_id == NT_BOSS_LAST) {
-            update_boss_last(game, b, pl);
-        } else {
-            b->anim_slot = b->hurt_ticks > 0u ? 2u : 0u;
-            if (b->alarm0 > 0u) --b->alarm0;
-            if (b->alarm1 > 0u) --b->alarm1;
-            if (b->alarm2 > 0u) --b->alarm2;
-            if (b->alarm3 > 0u) --b->alarm3;
+        {
+            const float ox = b->x, oy = b->y;
+            update_boss_kind(game, pl, b);
+            if (b->boss_id != NT_BOSS_VAN && boss_is_foe(game, i) && boss_snared(game, b)) {
+                b->x = ox + (b->x - ox) * 0.1f; /* Tangle/Collision_enemy.gml: 10% movement */
+                b->y = oy + (b->y - oy) * 0.1f;
+            }
         }
         if (!b->dead) boss_apply_push(game, b);
         if (game->pending_hostile_projectile_count > queued_before)

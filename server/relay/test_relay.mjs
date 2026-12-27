@@ -64,4 +64,15 @@ assert.equal(await lobby.allow("1.2.3.4"), false);
 assert.equal((await mod.default.fetch({ url: "http://x/list", headers: new Map() }, env)).status, 200);
 assert.equal((await mod.default.fetch({ url: "http://x/room/abc?role=host", headers: new Map() }, env)).status, 404);
 assert.equal((await mod.default.fetch({ url: "http://x/room/ABCDEF?role=host", headers: new Map() }, env)).status, 426);
+// The host's ping reaches the list only in the new format; a private room is never listed.
+const host2 = (await join_("host", "h1", "BOB")).ws;
+await room.webSocketMessage(host2, "rtt 85");
+assert.equal(await lobby.list(), "ABCDEF BOB\n");
+assert.equal(await lobby.list(true), "ABCDEF ~85 BOB\n");
+await room.webSocketMessage(host2, "bye");
+sockets.length = 0;
+await room.fetch({ url: "http://x/room/ABCDEF?role=host&key=p1&name=SECRET&private=1" });
+assert.equal(await lobby.list(true), "");
+const url_ = new URL("http://x/room/ABCDEF?role=guest&key=p2");
+assert.equal((await room.fetch({ url: url_.href })).status, 101);
 console.log("relay OK");

@@ -60,6 +60,8 @@ static void frog_gas(NtGame *game, NtPlayerState *ps, const NtEntity *player)
     if (nt_game_has_ultra(game, NT_RACE_FROG, 2u) && nt_rng_bounded(&game->rng, 2u) == 0u)
         frog_gas_cloud(game, player->x, player->y, 1u); /* Intimacy */
     if (game->input.ability_held) {
+        if (nt_game_has_ultra(game, NT_RACE_FROG, 2u) && nt_rng_bounded(&game->rng, 2u) == 0u)
+            frog_gas_cloud(game, player->x, player->y, 1u); /* :667, once more while charging */
         if (!ps->ability_timer)
             emit_sfx(game, tb ? NT_SND_sndFrogStartButt : NT_SND_sndFrogStart, NT_SFX_PLAY);
         if (ps->ability_timer < 30u) ++ps->ability_timer;
@@ -137,7 +139,7 @@ static bool on_revive_circle(const NtGame *game, float x, float y)
     size_t i;
     for (i = 0u; i < NT_GAME_DECOR_CAPACITY; ++i) {
         const NtGameShell *s = &game->decor_storage[i];
-        if (s->bullet_hit == 7u && s->age_frames < s->life_frames &&
+        if (s->bullet_hit == NT_FX_REVIVE_CIRCLE && s->age_frames < s->life_frames &&
             hypotf(s->x - x, s->y - y) <= 20.0f)
             return true;
     }
@@ -211,7 +213,7 @@ static void player_update(NtEntityWorld *world, NtEntityHandle handle, void *con
     if (!game || !player || game->portal_player_hidden) return;
     /* Only the player in turn moves here; the partner has its own turn (nt_game_step2). */
     if (handle.index != game->player.index || handle.generation != game->player.generation) return;
-    if (player->hp <= 0 && game->active_player_count > 1u && !game->players[0].headless) return; /* down in co-op */
+    if (player->hp <= 0 && !game->players[0].headless) return; /* down: it neither moves nor aims */
     mx = clampf(game->input.move_x, -1.0f, 1.0f);
     my = clampf(game->input.move_y, -1.0f, 1.0f);
     length = sqrtf(mx * mx + my * my);
@@ -269,6 +271,7 @@ static void player_update(NtEntityWorld *world, NtEntityHandle handle, void *con
             game->strong_spirit_ready = 1u;
             game->strong_spirit_can_refill = 0u;
             game->strong_spirit_index = 0.0f;
+            emit_sfx(game, NT_SND_sndStrongSpiritGain, NT_SFX_PLAY);
             spawn_player_fx(game, NT_PFX_STRONG_SPIRIT_REFILL, true, player->x, player->y, 12u);
         }
     }
@@ -314,6 +317,11 @@ static void player_update(NtEntityWorld *world, NtEntityHandle handle, void *con
                     if (!blocked(game, ee->x, ee->y + dy / d)) ee->y += dy / d;
                 }
             }
+            for (k = 0; k < NT_GAME_BOSS_CAPACITY; ++k) {
+                NtGameBoss *b = &game->boss_storage[k];
+                const float dx = b->x - player->x, dy = b->y - player->y, d = hypotf(dx, dy);
+                if (boss_is_foe(game, k) && d > 0.5f && d <= 130.0f) boss_shift(game, b, dx / d, dy / d);
+            }
         }
         /* Triggered actives & generic Etapa B state machine */
         race_ability(&act);
@@ -336,6 +344,7 @@ static void player_update(NtEntityWorld *world, NtEntityHandle handle, void *con
             if (game->hammerhead_hold > 6.0f) {
                 game->hammerhead_hold = 12.0f;
                 --game->hammerhead_charges;
+                emit_sfx(game, game->hammerhead_charges ? NT_SND_sndHammerHeadProc : NT_SND_sndHammerHeadEnd, NT_SFX_HIT);
                 spawn_player_fx(game, NT_PFX_HAMMERHEAD, false, nx, player->y, 5u);
                 clear_walls_radius(game, nx, player->y, 20.0f, false);
             } else {
@@ -356,6 +365,7 @@ static void player_update(NtEntityWorld *world, NtEntityHandle handle, void *con
             if (game->hammerhead_hold > 6.0f) {
                 game->hammerhead_hold = 12.0f;
                 --game->hammerhead_charges;
+                emit_sfx(game, game->hammerhead_charges ? NT_SND_sndHammerHeadProc : NT_SND_sndHammerHeadEnd, NT_SFX_HIT);
                 spawn_player_fx(game, NT_PFX_HAMMERHEAD, false, player->x, ny, 5u);
                 clear_walls_radius(game, player->x, ny, 20.0f, false);
             } else {
@@ -370,8 +380,9 @@ static void player_update(NtEntityWorld *world, NtEntityHandle handle, void *con
     }
     player->y += player->vy;
     if (game->input.aim_valid) game->aim_degrees = game->input.aim_degrees;
-    if (game->players[0].active && game->players[0].autoaim_percent > 0u) {
-        game->aim_degrees = nt_game_compute_autoaim(game, 0u, game->aim_degrees, game->input.aim_valid);
+    /* Crystal's shield leaves the aim to the player, so the Throne Butt teleport goes where they point. */
+    if (game->players[0].active && game->players[0].autoaim_percent > 0u && !game->players[0].shield_active) {
+        game->aim_degrees = nt_game_compute_autoaim(game, 0u, game->aim_degrees, game->input.aim_manual);
     } else if (game->players[0].active) {
         game->players[0].autoaim_has_target = 0u;
     }
@@ -384,21 +395,9 @@ static void player_draw_in_turn(NtEntityWorld *world, NtEntityHandle handle, voi
     const NtEntity *player = nt_entity_get_const(world, handle);
     /* SitDown/Draw_0: while GoSit / Sit play, the seated mutant replaces the idle one. */
     if (dispatch && dispatch->draw && player && !dispatch->game->portal_player_hidden &&
+        dispatch->game->melt_last != 255u &&
         !dispatch->game->portal_entering &&
         dispatch->game->win_state != NT_WIN_GOSIT && dispatch->game->win_state != NT_WIN_SIT) {
-        const NtWeaponData *w = current_weapon(dispatch->game);
-        if (w && w->id == 6u && player->hp > 0) {
-            /* Crossbow laser sight (sprLaserSight) along aim_degrees to nearest wall. */
-            static const float point_extent[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-            float d;
-            for (d = 0.0f; d <= 1000.0f; d += 2.0f) {
-                const float lx = player->x + cosf(dispatch->game->aim_degrees * NT_PI / 180.0f) * d;
-                const float ly = player->y - sinf(dispatch->game->aim_degrees * NT_PI / 180.0f) * d;
-                if (projectile_wall_at(dispatch->game, lx, ly, point_extent)) break;
-            }
-            dispatch->draw(dispatch->user, NT_GAME_DRAW_ENEMY_SIGHT, "sprLaserSight",
-                NT_GAME_STATE_IDLE, player->x, player->y, dispatch->game->aim_degrees, d);
-        }
         dispatch->draw(dispatch->user, NT_GAME_DRAW_PLAYER, NULL,
             (player->hp <= 0 && !(dispatch->game->players[0].active && dispatch->game->players[0].headless)) ?
                 (dispatch->game->ghost[dispatch->game->partner_in_turn ? 1 : 0].active ?
@@ -518,7 +517,7 @@ static void spawn_death_debris(NtGame *game, uint8_t kind, unsigned count, float
     const float base = rng_range(&game->rng, 0.0f, 360.0f);
     unsigned i;
     for (i = 0; i < count; ++i) {
-        const bool shot = kind == 42u;
+        const bool shot = kind == NT_FX_SHOT_SHELL;
         const float ang = (shot ? base + (float)i * 90.0f :
             rng_range(&game->rng, 0.0f, 360.0f)) * NT_PI / 180.0f;
         const float speed = shot ? rng_range(&game->rng, 4.0f, 6.0f) :
@@ -536,13 +535,13 @@ static void spawn_shield_end(NtGame *game, const NtGameEnemy *enemy, const NtEnt
     const char *name = enemy->source ? enemy->source->name : "";
     const bool elite = strcmp(name, "EliteShielder") == 0;
     if (!elite && strcmp(name, "Shielder") != 0) return;
-    spawn_weapon_fx(game, elite ? 44u : 43u, entity->x, entity->y, 0.0f, 0.0f, 0.0f, 13u);
+    spawn_weapon_fx(game, elite ? NT_FX_ELITE_SHIELD_END : NT_FX_POPO_SHIELD_END, entity->x, entity->y, 0.0f, 0.0f, 0.0f, 13u);
 }
 
 static void spawn_bubble_pop(NtGame *game, float x, float y)
 {
     if (game->current_area_id == 101)
-        spawn_weapon_fx(game, 45u, x, y, 0.0f, 0.0f, 0.0f, 10u);
+        spawn_weapon_fx(game, NT_FX_BUBBLE_POP, x, y, 0.0f, 0.0f, 0.0f, 10u);
 }
 
 static void spawn_bullet_hit(NtGame *game, const NtGameProjectile *projectile)
@@ -559,7 +558,7 @@ static void spawn_bullet_hit(NtGame *game, const NtGameProjectile *projectile)
     size_t k;
     for (k = 0u; k < sizeof(fade) / sizeof(fade[0]); ++k)
         if (strcmp(name, fade[k].sprite) == 0) {
-            spawn_weapon_fx(game, 59u, projectile->x, projectile->y, (float)fade[k].variant, 0.0f,
+            spawn_weapon_fx(game, NT_FX_IMPACT, projectile->x, projectile->y, (float)fade[k].variant, 0.0f,
                 atan2f(-projectile->vy, projectile->vx) * 180.0f / NT_PI,
                 (uint16_t)((fade[k].frames * 5u + 1u) / 2u));
             return;
@@ -574,7 +573,7 @@ static void spawn_bullet_hit(NtGame *game, const NtGameProjectile *projectile)
     effect->life_frames = (uint16_t)ceilf(
         (float)nt_projectile_visual_data.bullet_hit_frames /
         nt_projectile_visual_data.bullet_hit_speed);
-    effect->bullet_hit = 1u;
+    effect->bullet_hit = NT_FX_BULLET_HIT;
 }
 
 static void release_projectile(NtGame *game, size_t index, ProjectileDestroyReason reason)
@@ -584,6 +583,9 @@ static void release_projectile(NtGame *game, size_t index, ProjectileDestroyReas
     if (!projectile->hostile &&
         (reason == PROJECTILE_DESTROY_WALL || reason == PROJECTILE_DESTROY_HIT))
         spawn_bullet_hit(game, projectile);
+    else if (projectile->hostile == NT_FOE_SHOT_POPO_SLUG && reason != PROJECTILE_DESTROY_LEVEL) /* PopoSlug spr_fade */
+        spawn_weapon_fx(game, NT_FX_IMPACT, projectile->x, projectile->y, 12.0f, 0.0f,
+            atan2f(-projectile->vy, projectile->vx) * 180.0f / NT_PI, 15u);
     handle.index = (uint16_t)index;
     handle.generation = game->projectile_generations[index];
     if (nt_pool_release(&game->projectile_pool, handle)) {
@@ -629,7 +631,7 @@ static bool shield_blocks(NtGame *game, size_t index)
     if (!player || !game->projectile_used[index]) return false;
     pr = &game->projectile_storage[index];
     if (!pr->hostile || pr->area_effect) return false;
-    if (pr->hostile == 4u || pr->hostile == 29u || pr->hostile == 14u || pr->hostile == 32u || pr->hostile == 15u || pr->hostile == 19u) {
+    if (pr->hostile == NT_FOE_SHOT_BULLET2 || pr->hostile == NT_FOE_SHOT_HORROR_BULLET || pr->hostile == NT_FOE_SHOT_GUARDIAN_BULLET || pr->hostile == NT_FOE_SHOT_THRONE2_BULLET || pr->hostile == NT_FOE_SHOT_EXPLO_GUARDIAN_BULLET || pr->hostile == NT_FOE_SHOT_POPO_GRENADE) {
         nt_game_destroy_projectile(game, index);
     } else {
         const float out_ang = atan2f(-(pr->y - player->y), pr->x - player->x);
@@ -640,7 +642,7 @@ static bool shield_blocks(NtGame *game, size_t index)
         pr->visual_kind = pr->hostile;
         pr->hostile = 0u;
         if (pr->damage <= 0.0f) pr->damage = 3.0f;
-        spawn_weapon_fx(game, 21u, pr->x, pr->y, 0.0f, 0.0f, out_ang * 180.0f / NT_PI, 8u);
+        spawn_weapon_fx(game, NT_FX_DEFLECT, pr->x, pr->y, 0.0f, 0.0f, out_ang * 180.0f / NT_PI, 8u);
     }
     return true;
 }
@@ -650,7 +652,7 @@ static bool corpse_is_big(const char *name)
 {
     static const char *const big[] = {
         "Anchor", "BanditBoss", "BecomeScrapBoss", "BigGenerator", "Crab", "CrownGuardian",
-        "DogGuardian", "ExploGuardian", "FrogQueen", "GoldScorpion", "GoldSnowTank", "Guardian",
+        "DogGuardian", "ExploGuardian", "FrogQueen", "FrogQueenDead", "GoldScorpion", "GoldSnowTank", "Guardian",
         "HostileHorror", "HyperCrystal", "InvLaserCrystal", "Jock", "LaserCrystal", "Last",
         "LightningCrystal", "MaggotSpawn", "Nothing", "Nothing2", "PopoFreak", "Ratking",
         "RhinoFreak", "Scorpion", "ScrapBoss", "SnowBot", "SnowTank", "TechnoMancer", "Van", "YVBoss" };
@@ -661,13 +663,24 @@ static bool corpse_is_big(const char *name)
     return false;
 }
 
-/* scrPowers.gml:464-510. MeltSplat decal is still pending. */
+static void add_floor_mark(NtGame *game, NtGameDrawKind kind, float x, float y)
+{
+    const unsigned n = game->floor_mark_next++ % (sizeof(game->floor_marks) / sizeof(game->floor_marks[0]));
+    game->floor_marks[n].x = x;
+    game->floor_marks[n].y = y;
+    game->floor_marks[n].kind = (uint8_t)kind;
+    /* image_index random, taken from the position so it leaves the simulation's rng alone */
+    game->floor_marks[n].frame = (uint8_t)((unsigned)(fabsf(x) * 7.0f + fabsf(y) * 13.0f) % 5u);
+}
+
+/* scrPowers.gml:464-510. */
 static void melting_explode(NtGame *game, float x, float y, bool big)
 {
     const bool tb = nt_game_has_mutation(game, NT_MUT_THRONE_BUTT);
     unsigned ring, i;
     const unsigned rings = (tb ? 1u : 0u) + (big ? 1u : 0u);
     spawn_blood_streaks(game, x, y, 0.0f);
+    add_floor_mark(game, tb ? NT_GAME_DRAW_MELT_SPLAT_BIG : NT_GAME_DRAW_MELT_SPLAT, x, y);
     for (ring = 0u; ring < rings; ++ring) {
         const float base = rng_range(&game->rng, 0.0f, 360.0f);
         for (i = 0u; i < 3u; ++i) {
@@ -721,7 +734,7 @@ bool nt_game_try_snowbot_pickup_car(NtGame *game, float car_x, float car_y, floa
 void nt_game_spawn_trap_fire(NtGame *game, float x, float y, float angle_degrees)
 {
     if (!game) return;
-    (void)spawn_enemy_projectile(game, x, y, angle_degrees, 6.0f, 1.0f, 1.0f, 22u);
+    (void)spawn_enemy_projectile(game, x, y, angle_degrees, 6.0f, 1.0f, 1.0f, NT_FOE_SHOT_TRAP_FIRE);
 }
 
 const NtExplosionSpec nt_explosion_data[NT_EXPLO_COUNT] = {

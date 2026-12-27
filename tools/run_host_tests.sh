@@ -174,5 +174,7 @@ compile_run test_tutorial source/nt_tutorial.c tests/test_tutorial.c
 
 compile_run test_online source/nt_online.c tests/test_online.c
 
+compile_run test_update -Ithird_party/monocypher -Ithird_party/sha256 source/nt_update.c third_party/monocypher/monocypher.c third_party/monocypher/monocypher-ed25519.c third_party/sha256/sha256.c tests/test_update.c
+
 printf '%s de %s suites PASS; %s FAIL.\n' "$PASSED" "$TOTAL" "$FAILED"
 [ "$FAILED" -eq 0 ]

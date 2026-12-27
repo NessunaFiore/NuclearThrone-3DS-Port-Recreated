@@ -78,7 +78,9 @@ static void test_other_seed_or_input_changes_fingerprint(void)
         rec.data[305][4] |= 0x06u; /* a shot that was not there: fire_pressed and fire_held at tick 305 */
         run(0xC00Du, &rec, NULL, c);
         for (i = 0u; i < 300u / SAMPLE_EVERY; ++i) assert(a[i] == c[i]); /* nothing differs before it */
-        assert(a[TICKS / SAMPLE_EVERY - 1u] != c[TICKS / SAMPLE_EVERY - 1u]);
+        /* It shows up after it; the small arena may later bring both runs back together. */
+        while (i < TICKS / SAMPLE_EVERY && a[i] == c[i]) ++i;
+        assert(i < TICKS / SAMPLE_EVERY);
     }
 }
 
@@ -115,7 +117,7 @@ static void test_packet_round_trip_and_rejection(void)
     }
     /* malformed packets are refused and never crash */
     nt_input_encode(q, packet);
-    packet[4] |= 0x80u; assert(!nt_input_decode(packet, &back)); packet[4] &= 0x3Fu;
+    packet[4] |= 0x80u; assert(nt_input_decode(packet, &back) && back.aim_manual); packet[4] &= 0x7Fu; /* manual aim */
     packet[6] = 1u; assert(!nt_input_decode(packet, &back)); packet[6] = 0u;
     packet[0] = 0x80u; assert(!nt_input_decode(packet, &back));
     /* NaN, infinity and huge angles still give a legal packet */
@@ -196,11 +198,11 @@ static const GoldenCase k_cases[] = {
     {0xC001u, 1u, -1, 0}, {0xC002u, 1u, -1, 3}, {0xC003u, 1u, -1, 6}, {0xC004u, 1u, -1, 9},
 };
 static const uint32_t k_golden[sizeof(k_cases) / sizeof(k_cases[0])] = {
-    0x2DDBE9C8u,     0xBCFF7330u,     0xBD1A9E6Bu,     0x49ADFC7Cu,
-    0x464A3FD2u,     0x69656D37u,     0x55D3433Du,     0xDDC389AFu,
-    0xA2ADFD5Bu,     0x6D240359u,     0x7C7EF7C7u,     0xA1312452u,
-    0xB1962E37u,     0x94385CA5u,     0xAFBDA4AFu,     0xAFABDB47u,
-    0x71581DE6u,     0xF1ACC2C0u,     0xC1AEBEAAu,     0x7A0FAF5Bu,
+    0x24027E5Bu, 0xBCFF7330u, 0xBD1A9E6Bu, 0x49ADFC7Cu,
+    0x464A3FD2u, 0x69656D37u, 0x530BF58Fu, 0xDDC389AFu,
+    0xA2ADFD5Bu, 0x35F259E8u, 0x7C7EF7C7u, 0x23679782u,
+    0xD93AA092u, 0x98F00979u, 0x360F6854u, 0x615D1F1Au,
+    0x1C07377Cu, 0x4931174Du, 0xE18A4BBAu, 0xC39F1D5Du,
 };
 
 static void test_single_player_golden(void)

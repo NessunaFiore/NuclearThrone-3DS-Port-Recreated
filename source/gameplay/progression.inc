@@ -83,7 +83,7 @@ size_t nt_game_spawn_rads_ex(NtGame *game, float x, float y, uint16_t amount,
                 pr->angle_degrees = bang * 180.0f / NT_PI;
                 pr->damage = 3.0f;
                 pr->knockback = 1.0f;
-                pr->special_kind = 25u; /* HorrorBullet */
+                pr->special_kind = NT_SHOT_HORROR_BEAM; /* HorrorBullet */
                 pr->lifetime_ticks = 45u;
                 ++stalker_bolts;
             }
@@ -218,6 +218,9 @@ static void update_rads(NtGame *game)
                 NtHandle h = {(uint16_t)i, game->rad_generations[i]};
                 ++horror->extra_raddrop;
                 emit_sfx(game, NT_SND_sndRadPickup, NT_SFX_PLAY);
+                /* Rad/Collision_HostileHorror: the same RadEat flash as a player picking it up. */
+                spawn_weapon_fx(game, r->value >= 10u ? NT_FX_BIG_RAD_EAT : NT_FX_RAD_EAT, r->x + rng_range(&game->rng, -3.0f, 3.0f),
+                    r->y + rng_range(&game->rng, -3.0f, 3.0f), 0.0f, 0.0f, 0.0f, 12u);
                 r->active = 0u;
                 (void)nt_pool_release(&game->rad_pool, h);
                 continue;
@@ -237,163 +240,12 @@ static void update_rads(NtGame *game)
             const float jx = rng_range(&game->rng, -3.0f, 3.0f);
             const float jy = rng_range(&game->rng, -3.0f, 3.0f);
             nt_game_add_rads(game, r->value);
-            spawn_weapon_fx(game, r->value >= 10u ? 24u : 23u, r->x + jx, r->y + jy, 0.0f, 0.0f, 0.0f, 12u);
+            spawn_weapon_fx(game, r->value >= 10u ? NT_FX_BIG_RAD_EAT : NT_FX_RAD_EAT, r->x + jx, r->y + jy, 0.0f, 0.0f, 0.0f, 12u);
             r->active = 0u;
             (void)nt_pool_release(&game->rad_pool, h);
         }
     }
     game->ai_ref_valid = 0u;
-}
-
-bool nt_game_has_ultra(const NtGame *game, uint8_t race_id, uint8_t ultra_num)
-{
-    if (!game || !game->players[0].active || ultra_num == 0u) return false;
-    return game->players[0].race_id == race_id && game->players[0].ultra_id_hook == ultra_num;
-}
-
-/* Opens the ultra screen for `race` (0 = the co-op pair) and says who picks. */
-static bool open_ultra_screen(NtGame *game, uint8_t race, uint8_t owner)
-{
-    const uint8_t count = nt_ultra_count_for_race(race);
-    uint8_t i;
-    if (count == 0u) return false;
-    game->mutation_offer_count = count;
-    for (i = 0u; i < count && i < NT_GAME_MUTATION_OFFER_MAX; ++i)
-        game->mutation_offers[i] = (uint8_t)(i + 1u);
-    game->ultra_race = race;
-    game->ultra_owner = owner;
-    game->ultra_screen_active = 1u;
-    game->mutation_screen_active = 1u;
-    return true;
-}
-
-bool nt_game_begin_ultra_screen(NtGame *game)
-{
-    /* objects/UltraIcon/Create_0.gml + LevCont/Create_0.gml:105-130: offers 2 Ultras (3 for Horror).
-       Co-op (adaptation asked for by the user): the shared pair, or each player's own ultras one after the other. */
-    if (!game || game->ultrapoints == 0u) return false;
-    game->ultra_partner_pending = 0u;
-    if (game->active_player_count > 1u && game->coop_ultra_mode)
-        return game->coop_ultra == 0u && open_ultra_screen(game, 0u, 0u);
-    game->ultra_partner_pending = game->active_player_count > 1u ? 1u : 0u;
-    return open_ultra_screen(game, game->player_race_id, 0u);
-}
-
-void nt_game_set_coop_ultra_mode(NtGame *game, uint8_t shared)
-{
-    if (game) game->coop_ultra_mode = shared ? 1u : 0u;
-}
-
-uint8_t nt_game_selection_owner(const NtGame *game)
-{
-    return game && game->ultra_screen_active ? game->ultra_owner : 0u;
-}
-
-/* UltraIcon/Other_10: ultr_msnd[race, ultra]; underwater it is sndOasisShoot. */
-static void emit_ultra_sound(NtGame *game, unsigned race, unsigned ultra)
-{
-#define U(n) {NT_SND_snd##n##UltraA, NT_SND_snd##n##UltraB}
-    static const uint16_t sounds[15][2] = {
-        U(Fish), U(Crystal), U(Eyes), U(Melting), U(Plant), U(YV), U(Steroids), U(Robot),
-        U(Chicken), U(Rebel), U(Horror), U(Rogue), {NT_SND_NONE, NT_SND_NONE},
-        U(Skeleton), U(Frog)};
-#undef U
-    if (race < 1u || race > 15u || ultra < 1u || ultra > 3u) return;
-    emit_sfx(game, game->current_area_id == 101 ? NT_SND_sndOasisShoot :
-        ultra == 3u ? NT_SND_sndHorrorUltraC : sounds[race - 1u][ultra - 1u], NT_SFX_PLAY);
-}
-
-/* The ultra of the player in the fields (the host, or the partner while swapped in). */
-static void apply_player_ultra(NtGame *game, uint8_t ultra_num)
-{
-    /* objects/UltraIcon/Other_10.gml:1-20 + scripts/scrUltras/scrUltras.gml:57-168. */
-    NtPlayerState *ps = &game->players[0];
-    NtEntity *pl = nt_entity_get(&game->entities, game->player);
-    ps->ultra_id_hook = ultra_num;
-    emit_ultra_sound(game, ps->race_id, ultra_num);
-    /* GameCont/Other_5.gml:30-43: choosing an Ultra as Y.V. sets gocrib = true -> enters 107-1 Crib! */
-    if (ps->race_id == NT_RACE_VENUZ) {
-        game->gocrib = 1u;
-    }
-    /* Immediate one-time Ultra effects */
-    if (ps->race_id == NT_RACE_CRYSTAL && ultra_num == 1u) {
-        /* Fortress (scrUltras.gml:67): +6 max_hp and +6 hp */
-        game->player_max_hp += 6.0f;
-        if (pl) { pl->hp += 6; game->player_last_hp = (float)pl->hp; }
-    } else if (ps->race_id == NT_RACE_MELTING && ultra_num == 2u) {
-        /* Detachment (scrUltras.gml:82): +3 mutations, half max_hp (ceil) */
-        const float half = ceilf(game->player_max_hp * 0.5f);
-        game->player_max_hp = half < 1.0f ? 1.0f : half;
-        if (pl && pl->hp > (int16_t)game->player_max_hp) {
-            pl->hp = (int16_t)game->player_max_hp;
-            game->player_last_hp = game->player_max_hp;
-        }
-        game->skillpoints = (uint8_t)(game->skillpoints + 3u);
-    } else if (ps->race_id == NT_RACE_HORROR && ultra_num == 3u) {
-        /* Meltdown (GameCont/Step_0.gml:46): double level-10 rad cap (600 -> 1200) */
-        if (game->level >= 10u) game->max_rad = 1200u;
-    } else if (ps->race_id == NT_RACE_ROGUE && ultra_num == 1u) {
-        /* Super Portal Strike (RogueAmmo/Collision_Player.gml:7): double capacity (3 -> 6) */
-        ps->rogue_ammo_max = 6u;
-        ps->rogue_ammo = (uint8_t)(ps->rogue_ammo + 3u);
-        if (ps->rogue_ammo > ps->rogue_ammo_max) ps->rogue_ammo = ps->rogue_ammo_max;
-    } else if (ps->race_id == NT_RACE_FISH && ultra_num == 2u) {
-        ps->gun_warrant_ticks = 210u;
-    } else if (ps->race_id == NT_RACE_SKELETON && ultra_num == 1u) {
-        const NtPlayableCharacter *ch = nt_playable_character_by_id(NT_RACE_MELTING);
-        memset(game->mutations, 0, sizeof(game->mutations));
-        ps->ultra_id_hook = 0u;
-        ps->race_id = NT_RACE_MELTING;
-        game->player_race_id = NT_RACE_MELTING;
-        ps->max_hp = ch->max_hp;
-        ps->max_speed = ch->max_speed;
-        ps->accuracy = ch->accuracy;
-        ps->ability_is_hold = ch->ability_is_hold;
-        game->player_max_hp = (float)ch->max_hp;
-        if (pl && pl->hp > (int16_t)ch->max_hp) pl->hp = (int16_t)ch->max_hp;
-        if (pl) game->player_last_hp = (float)pl->hp;
-        game->skillpoints = 8u;
-        game->ultrapoints = 1u;
-        game->level = 10u;
-        game->rad = 0u;
-    }
-}
-
-bool nt_game_select_ultra_offer(NtGame *game, uint8_t offer_index)
-{
-    uint8_t ultra_num;
-    if (!game || !game->ultra_screen_active || offer_index >= game->mutation_offer_count) return false;
-    ultra_num = game->mutation_offers[offer_index];
-    if (game->ultra_race == 0u) {
-        /* Race.CoopUltra (scrUltras.gml:48-55): both players get it. */
-        game->coop_ultra = ultra_num;
-        emit_sfx(game, ultra_num == 1u ? NT_SND_sndCoopUltraA : NT_SND_sndCoopUltraB, NT_SFX_PLAY);
-        if (game->ultrapoints > 0u) --game->ultrapoints;
-    } else if (game->ultra_owner == 0u && game->ultra_partner_pending) {
-        /* Each picks their own: the host first, then the second player gets the same screen for their mutant. */
-        apply_player_ultra(game, ultra_num);
-        game->ultra_partner_pending = 0u;
-        if (open_ultra_screen(game, game->partner.player_race_id, 1u)) return true;
-        if (game->ultrapoints > 0u) --game->ultrapoints;
-        game->ultra_screen_active = 0u;
-        game->mutation_screen_active = 0u;
-        game->mutation_offer_count = 0u;
-        return true;
-    } else {
-        if (game->ultrapoints > 0u) --game->ultrapoints;
-        if (game->ultra_owner == 1u) {
-            nt_game_partner_enter(game);
-            apply_player_ultra(game, ultra_num);
-            nt_game_partner_leave(game);
-        } else {
-            apply_player_ultra(game, ultra_num);
-        }
-    }
-    game->ultra_screen_active = 0u;
-    game->mutation_screen_active = 0u;
-    game->mutation_offer_count = 0u;
-    if (game->skillpoints > 0u) (void)nt_game_begin_mutation_screen(game);
-    return true;
 }
 
 bool nt_game_begin_mutation_screen(NtGame *game)
@@ -427,7 +279,9 @@ bool nt_game_begin_mutation_screen(NtGame *game)
         if (!chosen) break;
         game->mutation_offers[count++] = chosen;
     }
-    if (!game->mutations[NT_MUT_HEAVY_HEART] && game->heavyheart_count >= 3u && count > 0u) {
+    if (!game->mutations[NT_MUT_HEAVY_HEART] && !game->heavyheart_offered &&
+        game->heavyheart_count >= 3u && count > 0u) {
+        game->heavyheart_offered = 1u; /* GameCont.wantheavy: it is offered once per run */
         game->mutation_offers[0] = NT_MUT_HEAVY_HEART; /* LevCont/Create_0.gml:91-99 */
     }
     game->mutation_offer_count = count;
@@ -452,6 +306,12 @@ static void mutation_player_effect(NtGame *game, void *arg)
         for (at = 2u; at <= 5u; ++at) grant_ammo_amount(game, at, 20u);
         game->primary_cursed = 0u;
         game->secondary_cursed = 0u;
+        if (game->player_race_id == NT_RACE_ROGUE) game->players[0].rogue_ammo = game->players[0].rogue_ammo_max;
+        if (game->players[0].headloses) { /* Chicken gets back the max HP her lost heads cost */
+            game->players[0].max_hp = (uint8_t)(game->players[0].max_hp + game->players[0].headloses);
+            game->player_max_hp += (float)game->players[0].headloses;
+            game->players[0].headloses = 0u;
+        }
     } else if (mid == NT_MUT_THRONE_BUTT) {
         game->players[0].throne_butt_hook = 1u;
     } else if (mid == NT_MUT_HAMMERHEAD) {
@@ -461,6 +321,7 @@ static void mutation_player_effect(NtGame *game, void *arg)
         game->strong_spirit_can_refill = 0u;
         game->strong_spirit_index = 0.0f;
         if (player) spawn_player_fx(game, NT_PFX_STRONG_SPIRIT_REFILL, true, player->x, player->y, 12u);
+        emit_sfx(game, NT_SND_sndStrongSpiritGain, NT_SFX_PLAY);
     }
 }
 
@@ -539,7 +400,8 @@ bool nt_game_debug_set_ultra(NtGame *game, uint8_t ultra_id)
     if (!game) return false;
     max_u = (game->player_race_id == NT_RACE_HORROR) ? 3u : 2u;
     if (ultra_id > max_u) ultra_id = 0u;
-    game->players[0].ultra_id_hook = ultra_id;
+    if (ultra_id && ultra_id != game->players[0].ultra_id_hook) apply_player_ultra(game, ultra_id);
+    else game->players[0].ultra_id_hook = ultra_id;
     return true;
 }
 
@@ -702,157 +564,6 @@ size_t nt_game_format_rad_debug_hud(const NtGame *game, bool english,
     return (n1 > 0 ? (size_t)n1 : 0u) + (n2 > 0 ? (size_t)n2 : 0u);
 }
 
-void nt_game_set_autoaim_percent(NtGame *game, uint8_t player_index, uint8_t percent)
-{
-    if (!game || player_index >= NT_MAX_PLAYERS) return;
-    if (percent > 100u) percent = 100u;
-    game->players[player_index].autoaim_percent = percent;
-    if (percent == 0u) {
-        game->players[player_index].autoaim_has_target = 0u;
-        game->players[player_index].autoaim_target.index = UINT16_MAX;
-        game->players[player_index].autoaim_target.generation = 0u;
-    }
-}
-
-float nt_game_compute_autoaim(NtGame *game, uint8_t player_index, float raw_aim_deg, bool has_manual_aim)
-{
-    /* Hito 9 (adapted from objects/JoystickAttack/Other_10.gml:11-70):
-       Pure deterministic function of game state (zero RNG, zero clock).
-       Strict FOV (+-200x120 px) and wall LOS (!enemy_line_blocked). Never sees through walls! */
-    NtPlayerState *ps;
-    const NtEntity *pl;
-    const NtWeaponData *wep;
-    uint8_t pct;
-    float cone_half, best_score = 1.0e30f, best_dir = raw_aim_deg;
-    float best_tx = 0.0f, best_ty = 0.0f;
-    NtEntityHandle best_handle;
-    bool found = false;
-    size_t i;
-    if (!game || player_index >= NT_MAX_PLAYERS) return raw_aim_deg;
-    ps = &game->players[player_index];
-    pct = ps->autoaim_percent;
-    if (pct == 0u) {
-        ps->autoaim_has_target = 0u;
-        ps->autoaim_cone_half_deg = 0.0f;
-        return raw_aim_deg;
-    }
-    pl = nt_game_player(game);
-    if (!pl || pl->hp <= 0) {
-        ps->autoaim_has_target = 0u;
-        return raw_aim_deg;
-    }
-    wep = current_weapon(game);
-    cone_half = (pct >= 100u) ? 180.0f : (18.0f + 1.62f * (float)pct);
-    ps->autoaim_cone_half_deg = cone_half;
-    best_handle.index = UINT16_MAX;
-    best_handle.generation = 0u;
-    for (i = 0u; i < NT_GAME_ENEMY_CAPACITY; ++i) {
-        const NtGameEnemy *en = &game->enemy_storage[i];
-        const NtEntity *te;
-        float dx, dy, dist, dir, diff, score;
-        bool is_prev;
-        if (!game->enemy_used[i] || !en->active || en->dead || en->is_prop) continue;
-        /* Exclude hidden/burrowed/faking-death enemies! */
-        if (en->animation_state == NT_GAME_STATE_DEAD) continue;
-        if (en->source && strcmp(en->source->name, "BigMaggot") == 0 && en->flight_phase == 2u) continue;
-        te = nt_entity_get_const(&game->entities, en->entity);
-        if (!te || te->state != NT_ENTITY_ALIVE || te->hp <= 0) continue;
-        dx = te->x - pl->x;
-        dy = te->y - pl->y;
-        /* Strict field-of-view check (400x240 top screen half-extents) */
-        if (fabsf(dx) > 200.0f || fabsf(dy) > 120.0f) continue;
-        dist = hypotf(dx, dy);
-        if (dist < 1.0f) continue;
-        /* Weapon-class rules: explosives avoid point-blank snap (<24 px); melee assists <=72 px */
-        if (wep && wep->ammo_type == 4u && dist < 24.0f) continue;
-        if (wep && wep->ammo_type == 0u && dist > 72.0f) continue;
-        /* Strict wall line-of-sight check: NEVER see through walls! */
-        if (enemy_line_blocked(game, pl->x, pl->y, te->x, te->y)) continue;
-        dir = atan2f(-dy, dx) * 180.0f / NT_PI;
-        if (dir < 0.0f) dir += 360.0f;
-        diff = dir - raw_aim_deg;
-        while (diff > 180.0f) diff -= 360.0f;
-        while (diff < -180.0f) diff += 360.0f;
-        /* User request: a target at the sides or behind is followed too; the nearest one wins. */
-        is_prev = (en->entity.index == ps->autoaim_target.index &&
-            en->entity.generation == ps->autoaim_target.generation);
-        score = dist + fabsf(diff) * 0.1f - (is_prev ? 16.0f : 0.0f);
-        (void)has_manual_aim; (void)cone_half;
-        if (score < best_score) {
-            best_score = score;
-            best_dir = dir;
-            best_tx = te->x;
-            best_ty = te->y;
-            best_handle = en->entity;
-            found = true;
-        }
-    }
-    for (i = 0u; i < NT_GAME_BOSS_CAPACITY; ++i) {
-        const NtGameBoss *bs = &game->boss_storage[i];
-        float dx, dy, dist, dir, diff, score;
-        if (!game->boss_used[i] || !bs->active || bs->dead) continue;
-        if (bs->z < -24.0f) continue;
-        if (bs->boss_id == NT_BOSS_NOTHING && !game->throne_active) continue; /* Rev 7: ignore inactive Throne! */
-        dx = bs->x - pl->x;
-        dy = bs->y - pl->y;
-        if (fabsf(dx) > 200.0f || fabsf(dy) > 120.0f) continue;
-        dist = hypotf(dx, dy);
-        if (dist < 1.0f) continue;
-        if (wep && wep->ammo_type == 4u && dist < 24.0f) continue;
-        if (wep && wep->ammo_type == 0u && dist > 72.0f) continue;
-        if (enemy_line_blocked(game, pl->x, pl->y, bs->x, bs->y)) continue;
-        dir = atan2f(-dy, dx) * 180.0f / NT_PI;
-        if (dir < 0.0f) dir += 360.0f;
-        diff = dir - raw_aim_deg;
-        while (diff > 180.0f) diff -= 360.0f;
-        while (diff < -180.0f) diff += 360.0f;
-        score = dist + fabsf(diff) * 0.1f;
-        if (score < best_score) {
-            best_score = score;
-            best_dir = dir;
-            best_tx = bs->x;
-            best_ty = bs->y;
-            best_handle.index = UINT16_MAX;
-            best_handle.generation = 0u;
-            found = true;
-        }
-    }
-    if (!found) {
-        ps->autoaim_has_target = 0u;
-        ps->autoaim_target.index = UINT16_MAX;
-        ps->autoaim_target.generation = 0u;
-        return raw_aim_deg;
-    }
-    ps->autoaim_has_target = 1u;
-    ps->autoaim_target = best_handle;
-    ps->autoaim_target_x = best_tx;
-    ps->autoaim_target_y = best_ty;
-    {
-        float diff = best_dir - raw_aim_deg;
-        /* JoystickAttack/Other_10.gml:63 turns 0.75 of the way; user request: 100% locks onto the target. */
-        float blend = (float)pct / 100.0f;
-        float out_deg;
-        while (diff > 180.0f) diff -= 360.0f;
-        while (diff < -180.0f) diff += 360.0f;
-        out_deg = raw_aim_deg + diff * blend;
-        while (out_deg >= 360.0f) out_deg -= 360.0f;
-        while (out_deg < 0.0f) out_deg += 360.0f;
-        return out_deg;
-    }
-}
-
-size_t nt_game_format_autoaim_label(const NtGame *game, bool english, char *out, size_t out_size)
-{
-    const unsigned pct = (game && game->players[0].active) ? (unsigned)game->players[0].autoaim_percent : 0u;
-    int n;
-    if (!out || !out_size) return 0u;
-    if (english)
-        n = snprintf(out, out_size, "AUTO-AIM: %u%%  (< / >)", pct);
-    else
-        n = snprintf(out, out_size, "AUTO-AIM: %u%%  (< / >)", pct);
-    return n > 0 ? (size_t)n : 0u;
-}
-
 bool nt_game_select_mutation_offer(NtGame *game, uint8_t offer_index)
 {
     /* objects/SkillIcon/Other_10.gml:3-7 + scripts/scrSkills/scrSkills.gml:207-250. */
@@ -887,214 +598,5 @@ void nt_game_clear_transients(NtGame *game)
             }
         }
         game->level_up_fx_ticks = 0u;
-    }
-}
-
-static void update_decor(NtGame *game)
-{
-    size_t i;
-    for (i = 0; i < NT_GAME_DECOR_CAPACITY; ++i) {
-        NtGameShell *shell;
-        float speed, next_speed;
-        shell = &game->decor_storage[i];
-        if (!shell->life_frames || shell->age_frames >= shell->life_frames) continue;
-        if (shell->bullet_hit == 63u) {
-            /* BoltStick/Step_0.gml: rides its target, 16 px behind, and goes when the target does. */
-            const size_t at = (size_t)shell->vx;
-            const NtEntity *target = at < NT_GAME_ENEMY_CAPACITY && game->enemy_used[at] &&
-                game->enemy_generations[at] == (uint16_t)shell->vy && !game->enemy_storage[at].dead ?
-                nt_entity_get_const(&game->entities, game->enemy_storage[at].entity) : NULL;
-            if (!target || target->hp <= 0) { shell->life_frames = 0u; continue; }
-            shell->x = target->x - cosf(shell->rotation * NT_PI / 180.0f) * 16.0f;
-            shell->y = target->y + sinf(shell->rotation * NT_PI / 180.0f) * 16.0f;
-            continue;
-        }
-        if (shell->bullet_hit == 3u && shell->age_frames == 0u) {
-            size_t enemy_index;
-            /* Boiling Veins (scr_hit.gml:174,192): immune to explosions/fire when hp <= 4! */
-            (void)hazard_hurt(game, shell->x, shell->y, 32.0f, 5.0f, NAN, NT_HAZARD_BOILING_VEINS, "Explosion");
-            for (enemy_index = 0; enemy_index < NT_GAME_ENEMY_CAPACITY; ++enemy_index) {
-                NtGameEnemy *enemy = &game->enemy_storage[enemy_index];
-                NtEntity *target;
-                if (!game->enemy_used[enemy_index] || !enemy->active || enemy->dead) continue;
-                target = nt_entity_get(&game->entities, enemy->entity);
-                if (target && hypotf(target->x - shell->x, target->y - shell->y) <= 32.0f) {
-                    const float angle = atan2f(-(target->y - shell->y), target->x - shell->x) * 180.0f / NT_PI;
-                    (void)nt_game_damage_enemy(game, enemy->entity, 5.0f, 6.0f, angle);
-                }
-            }
-        }
-        if (shell->bullet_hit == 10u && (shell->age_frames % 10u) == 0u) {
-            /* FrogQueen/Collision_ToxicGas.gml:4-11: ToxicGas HEALS Mom (+1 HP) instead of hurting! */
-            size_t bi;
-            for (bi = 0u; bi < NT_GAME_BOSS_CAPACITY; ++bi) {
-                NtGameBoss *bs = &game->boss_storage[bi];
-                if (!game->boss_used[bi] || !bs->active || bs->dead || bs->boss_id != NT_BOSS_FROG_QUEEN) continue;
-                if (bs->hp < bs->max_hp && boss_point_in_hitbox(bs, shell->x, shell->y, 12.0f)) {
-                    NtGameShell *heal = (NtGameShell *)nt_ring_push(&game->decor_ring);
-                    ++bs->hp;
-                    shell->age_frames = shell->life_frames;
-                    if (heal) { /* AnimParticle sprFrogHeal above her head */
-                        memset(heal, 0, sizeof(*heal));
-                        heal->x = bs->x; heal->y = bs->y - 32.0f;
-                        heal->life_frames = 12u;
-                        heal->bullet_hit = 51u;
-                    }
-                    break;
-                }
-            }
-        }
-        if (shell->bullet_hit == 11u && shell->age_frames == 0u) {
-            /* PopoExplosion/Create_0.gml:23: blue IDPD explosion, damage = 8! */
-            size_t enemy_index;
-            if (!game->debug_map_active)
-                (void)hazard_hurt(game, shell->x, shell->y, 32.0f, 8.0f, NAN, 0u, "PopoExplosion");
-            for (enemy_index = 0; enemy_index < NT_GAME_ENEMY_CAPACITY; ++enemy_index) {
-                NtGameEnemy *enemy = &game->enemy_storage[enemy_index];
-                NtEntity *target;
-                if (!game->enemy_used[enemy_index] || !enemy->active || enemy->dead) continue;
-                target = nt_entity_get(&game->entities, enemy->entity);
-                if (target && hypotf(target->x - shell->x, target->y - shell->y) <= 32.0f) {
-                    const float angle = atan2f(-(target->y - shell->y), target->x - shell->x) * 180.0f / NT_PI;
-                    (void)nt_game_damage_enemy(game, enemy->entity, 8.0f, 6.0f, angle);
-                }
-            }
-        }
-        if (shell->bullet_hit == 59u) { /* impact sprite: vx holds its variant */
-            shell->age_frames++;
-            continue;
-        }
-        if (shell->bullet_hit >= 60u && shell->bullet_hit <= 62u) { /* HealFX, LaserCharge, ThrowHit */
-            shell->x += shell->vx; shell->y += shell->vy; /* HealFX vspeed -2, LaserCharge motion_add */
-            shell->age_frames++;
-            continue;
-        }
-        if (shell->bullet_hit == 58u) { /* Curse: friction 0.005 */
-            shell->x += shell->vx; shell->y += shell->vy;
-            shell->vx *= 0.995f; shell->vy *= 0.995f;
-            shell->age_frames++;
-            continue;
-        }
-        if (shell->bullet_hit == 10u) {
-            /* ToxicGas/Create_0.gml:8,20-22: drifts with friction 0.01, intangible first 10 ticks,
-               then deals 1 dmg every 10 ticks to player & non-toxic-immune enemies. */
-            shell->x += shell->vx; shell->y += shell->vy;
-            shell->vx *= 0.98f; shell->vy *= 0.98f;
-            if (shell->age_frames >= 10u && (shell->age_frames % 10u) == 0u) {
-                size_t ei;
-                if (!game->debug_map_active)
-                    (void)hazard_hurt(game, shell->x, shell->y, 14.0f, 1.0f, 0.0f, NT_HAZARD_FROG, "ToxicGas");
-                for (ei = 0; ei < NT_GAME_ENEMY_CAPACITY; ++ei) {
-                    NtGameEnemy *en = &game->enemy_storage[ei];
-                    NtEntity *et;
-                    if (!game->enemy_used[ei] || !en->active || en->dead || !en->source) continue;
-                    et = nt_entity_get(&game->entities, en->entity);
-                    if (!et) continue;
-                    if (strcmp(en->source->name, "Exploder") == 0) {
-                        /* Exploder/Collision_ToxicGas.gml:18-19: transforms into SuperFrog! */
-                        if (hypotf(et->x - shell->x, et->y - shell->y) <= 16.0f) {
-                            const NtEnemyData *sf = enemy_data_named("SuperFrog");
-                            if (sf) {
-                                en->source = sf;
-                                et->hp = (int16_t)sf->max_hp;
-                                en->max_hp = sf->max_hp;
-                                en->melee_damage = sf->melee_damage;
-                                en->rage = 0u;
-                                en->alarm_ticks = 20u;
-                                en->alarm2_ticks = 3u;
-                            }
-                        }
-                        continue;
-                    }
-                    if (strcmp(en->source->name, "SuperFrog") == 0 ||
-                        strcmp(en->source->name, "FrogEgg") == 0 ||
-                        strcmp(en->source->name, "ToxicBarrel") == 0) continue;
-                    if (hypotf(et->x - shell->x, et->y - shell->y) <= 14.0f)
-                        (void)nt_game_damage_enemy(game, en->entity, 1.0f, 0.0f, 0.0f);
-                }
-            }
-            shell->age_frames++;
-            continue;
-        }
-        if (shell->bullet_hit == 12u && shell->age_frames + 1u == shell->life_frames) {
-            /* IDPDSpawn/Alarm_1.gml:10-48: spawns 2 Grunts (50%), 1 Inspector (25%), or 1 Shielder (25%). */
-            spawn_idpd_units(game, shell->x, shell->y);
-        }
-        if (shell->bullet_hit == 7u && shell->age_frames + 1u == shell->life_frames) {
-            /* ReviveCircle/Alarm_0.gml:1-16: revive corpse at (x, y) into a Freak! */
-            size_t ci;
-            for (ci = 0; ci < NT_GAME_CORPSE_CAPACITY; ++ci) {
-                if (game->corpse_storage[ci].active &&
-                    hypotf(game->corpse_storage[ci].x - shell->x,
-                           game->corpse_storage[ci].y - shell->y) <= 24.0f) {
-                    game->corpse_storage[ci].active = 0u;
-                    break;
-                }
-            }
-            if (game->enemy_pool.live < (game->debug_map_active ? 8u : 48u)) {
-                (void)spawn_enemy_with_flags(game, "Freak", shell->x, shell->y,
-                    nt_rng_next(&game->rng), NT_SPAWN_FLAG_NO_KILL_CREDIT);
-            }
-        }
-        if ((shell->bullet_hit == 14u || shell->bullet_hit == 15u) &&
-            shell->age_frames + 1u == shell->life_frames) {
-            /* SnowTankExplode/Alarm_1.gml:1-15: 3x Explosion (+terrain destroy) + SnowTank/GoldTank Corpse! */
-            const char *tname = (shell->bullet_hit == 15u) ? "GoldSnowTank" : "SnowTank";
-            const NtEnemyData *td = enemy_data_named(tname);
-            NtGameCorpse *corpse = (NtGameCorpse *)nt_ring_push(&game->corpse_ring);
-            int k;
-            if (corpse) corpse->still = 0u;
-            nt_game_spawn_explosion(game, shell->x, shell->y, 34.0f, 10.0f, 0u);
-            for (k = 0; k < 2; ++k) {
-                NtGameShell *ex = (NtGameShell *)nt_ring_push(&game->decor_ring);
-                if (ex) {
-                    memset(ex, 0, sizeof(*ex));
-                    ex->x = shell->x + rng_range(&game->rng, -4.0f, 4.0f);
-                    ex->y = shell->y + rng_range(&game->rng, -4.0f, 4.0f);
-                    ex->life_frames = 23u;
-                    ex->bullet_hit = 3u;
-                }
-            }
-            if (corpse) {
-                memset(corpse, 0, sizeof(*corpse));
-                corpse->x = shell->x; corpse->y = shell->y;
-                corpse->name = tname;
-                corpse->frame_count = td ? td->dead_frame_count : 6u;
-                corpse->active = 1u;
-            }
-        }
-        if (shell->bullet_hit == 40u || shell->bullet_hit == 41u) { /* Feather/Step_0.gml */
-            const float v = sqrtf(shell->vx * shell->vx + shell->vy * shell->vy);
-            if (shell->age_frames < 55u) { /* fall = 40 + random(30) */
-                shell->rotation += (i & 1u) ? 2.0f : -2.0f;
-                shell->x += shell->vx + 0.35f * sinf((float)(55u - shell->age_frames) / 7.0f);
-                shell->y += shell->vy + 0.3f;
-                if (v > 0.2f) { shell->vx *= 0.9f; shell->vy *= 0.9f; }
-                else shell->vx = shell->vy = 0.0f;
-            }
-            shell->age_frames++;
-            continue;
-        }
-        if (shell->bullet_hit == 42u) { /* Shell: friction 0.2 */
-            const float v = sqrtf(shell->vx * shell->vx + shell->vy * shell->vy);
-            shell->x += shell->vx; shell->y += shell->vy;
-            if (v > 0.2f) { shell->vx *= (v - 0.2f) / v; shell->vy *= (v - 0.2f) / v; }
-            else shell->vx = shell->vy = 0.0f;
-            shell->age_frames++;
-            continue;
-        }
-        if (shell->bullet_hit) {
-            shell->age_frames++;
-            continue;
-        }
-        shell->x += shell->vx; shell->y += shell->vy;
-        speed = sqrtf(shell->vx * shell->vx + shell->vy * shell->vy);
-        next_speed = speed > nt_decor_data.shell_friction
-            ? speed - nt_decor_data.shell_friction : 0.0f;
-        if (speed > 0.0f) {
-            shell->vx *= next_speed / speed;
-            shell->vy *= next_speed / speed;
-        }
-        shell->age_frames++;
     }
 }

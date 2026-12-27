@@ -3,6 +3,25 @@
 
 #include "app_phases.inc"
 
+/* One frame every two screen refreshes (30 fps). C3D_FRAME_SYNCDRAW always waited for one more refresh
+   after the work, so a frame over 16 ms cost three of them. The turns are counted from the previous one,
+   not from when it ended: a frame that comes a refresh late is made up by the next. */
+static void wait_frame_turn(NtApp *app)
+{
+    const u32 period = g_mode_60fps ? 1u : 2u;
+    const u32 due = app->frame_vblank + period;
+    u32 now = C3D_FrameCounter(0);
+    if (now - app->frame_vblank > period + 1u) { /* loading, sleep: start counting again */
+        app->frame_vblank = now;
+        return;
+    }
+    while ((s32)(now - due) < 0) {
+        gspWaitForVBlank();
+        now = C3D_FrameCounter(0);
+    }
+    app->frame_vblank = due;
+}
+
 int main(void)
 {
     static aptHookCookie apt_cookie;
@@ -72,11 +91,13 @@ int main(void)
         app_selection_input(app);
         ++app->vsync_index;
         if (!g_mode_60fps && (app->vsync_index & 1u)) {
-            gspWaitForVBlank();
+            /* Only if the last frame left time: after a long one the refresh has already gone by. */
+            if (C3D_FrameCounter(0) == app->frame_vblank) gspWaitForVBlank();
             continue;
         }
         ++g_render_frame;
-        if (!C3D_FrameBegin(C3D_FRAME_SYNCDRAW)) {
+        wait_frame_turn(app);
+        if (!C3D_FrameBegin(0)) {
             app->previous_tick = app->loop_tick;
             continue;
         }
@@ -103,6 +124,7 @@ int main(void)
     C2D_Fini();
     C3D_Fini();
     if (g_settings_dirty) save_settings();
+    nt3ds_update_cancel();
     nt3ds_net_exit();
     nt_link_exit();
     nt3ds_audio_exit();

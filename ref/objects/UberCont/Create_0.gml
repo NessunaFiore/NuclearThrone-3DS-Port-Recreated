@@ -1,5 +1,5 @@
 #macro GAME_VERSION "beta-3.0.0"
-#macro GAME_BUILD 3004
+#macro GAME_BUILD 3005
 #macro BETA true
 
 global.string_split_list = ds_list_create()
@@ -56,7 +56,7 @@ tot_banditkills = save_get_value("data", "tot_banditkills", 0)
 xmas = false
 halloween = false
 april_fools = false
-birthday = false
+anniversary_mobile = false
 
 scrSetViewSize()
 

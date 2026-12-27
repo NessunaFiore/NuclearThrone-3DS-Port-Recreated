@@ -132,7 +132,7 @@ static void test_hysteresis_weapon_classes_and_labels(void)
     /* Explosive safety: Grenade Launcher (weapon_index=4) skips point-blank enemy < 24 px */
     g_game.weapon_index = 4u; /* Grenade Launcher */
     assert(nt_game_spawn_enemy(&g_game, "Bandit", pl->x + 16.0f, pl->y, 7u));
-    (void)nt_game_compute_autoaim(&g_game, 0u, 0.0f, true);
+    (void)nt_game_compute_autoaim(&g_game, 0u, 0.0f, false);
     assert(g_game.players[0].autoaim_has_target == 0u);
 
     /* Labels ES/EN fit in 320 px */
@@ -141,12 +141,29 @@ static void test_hysteresis_weapon_classes_and_labels(void)
     assert(strlen(lbl_es) <= 32u && strlen(lbl_en) <= 32u);
 }
 
+/* Auto-aim at 100% lets go while the player aims by hand (stylus or right stick). */
+static void test_manual_aim_wins(void)
+{
+    const NtEntity *pl;
+    make_room(false);
+    nt_game_init(&g_game, 0xAA06u);
+    nt_game_set_level(&g_game, g_tiles, 16u, 16u, 5u, 8u);
+    nt_game_set_autoaim_percent(&g_game, 0u, 100u);
+    pl = nt_game_player(&g_game);
+    assert(nt_game_spawn_enemy(&g_game, "Bandit", pl->x + 64.0f, pl->y, 7u));
+    (void)nt_game_compute_autoaim(&g_game, 0u, 90.0f, false);
+    assert(g_game.players[0].autoaim_has_target == 1u);
+    assert(nt_game_compute_autoaim(&g_game, 0u, 90.0f, true) == 90.0f);
+    assert(g_game.players[0].autoaim_has_target == 0u);
+}
+
 int main(void)
 {
     test_default_off_identical_behavior();
     test_strict_los_never_sees_through_walls();
     test_cone_scaling_and_exclusions();
     test_hysteresis_weapon_classes_and_labels();
+    test_manual_aim_wins();
     printf("test_autoaim: PASS (Hito 9: 0..100%%, strict wall LOS, cone, exclusions, weapons, labels)\n");
     return 0;
 }

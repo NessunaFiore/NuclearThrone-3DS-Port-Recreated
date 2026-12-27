@@ -1,4 +1,5 @@
 #include "nt_boss_data.h"
+#include "nt_character_data.h"
 #include "nt_gameplay.h"
 #include "nt_world_tiles.h"
 #include "nt_levelgen.h"
@@ -322,7 +323,7 @@ static void test_mom_and_hyper_crystal_follow_gml(void)
     assert(count_named_enemies("Frog") == 0u); /* no invented brood on death */
     for (t = 0u; t < 76u; ++t) nt_game_step(&g_game, inp);
     for (shots = 0u, i = 0u; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
-        if (g_game.projectile_used[i] && g_game.projectile_storage[i].hostile == 4u) ++shots;
+        if (g_game.projectile_used[i] && g_game.projectile_storage[i].hostile == NT_FOE_SHOT_BULLET2) ++shots;
     assert(shots == 80u);
 }
 
@@ -485,7 +486,7 @@ static void test_big_guardian_ring_speeds(void)
         for (i = 0u; i < NT_GAME_PROJECTILE_CAPACITY; ++i) {
             const NtGameProjectile *p = &g_game.projectile_storage[i];
             float s;
-            if (!g_game.projectile_used[i] || p->hostile != 14u) continue;
+            if (!g_game.projectile_used[i] || p->hostile != NT_FOE_SHOT_GUARDIAN_BULLET) continue;
             s = hypotf(p->vx, p->vy);
             assert(s > 1.99f && s < 3.51f);
             ++seen;
@@ -700,7 +701,7 @@ static unsigned count_bigdog_missiles(void)
     unsigned n = 0u;
     size_t i;
     for (i = 0u; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
-        if (g_game.projectile_used[i] && g_game.projectile_storage[i].hostile == 26u) ++n;
+        if (g_game.projectile_used[i] && g_game.projectile_storage[i].hostile == NT_FOE_SHOT_BIG_DOG_MISSILE) ++n;
     return n;
 }
 
@@ -742,7 +743,7 @@ static void test_melee_hurts_bigdog_missile(void)
     for (t = 0u; t < 400u && !missile; ++t) {
         nt_game_step(&g_game, inp);
         for (i = 0u; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
-            if (g_game.projectile_used[i] && g_game.projectile_storage[i].hostile == 26u)
+            if (g_game.projectile_used[i] && g_game.projectile_storage[i].hostile == NT_FOE_SHOT_BIG_DOG_MISSILE)
                 missile = &g_game.projectile_storage[i];
     }
     assert(missile);
@@ -756,7 +757,7 @@ static void test_melee_hurts_bigdog_missile(void)
         missile->vx = -2.0f; missile->vy = 0.0f;
         inp.fire_pressed = t == 0u;
         nt_game_step(&g_game, inp);
-        assert(missile->hostile == 26u); /* still a missile: not deflected */
+        assert(missile->hostile == NT_FOE_SHOT_BIG_DOG_MISSILE); /* still a missile: not deflected */
     }
     assert(missile->knockback == 16.0f || missile->knockback == 10.0f); /* one or two 6-damage hits */
 }
@@ -796,6 +797,55 @@ static void test_van_does_not_hold_the_level(void)
     assert(nt_game_logical_enemies(&g_game) == 0u);
     assert(nt_game_spawn_boss(&g_game, NT_BOSS_VAN, 300.0f, 300.0f, 1u).index != UINT16_MAX);
     assert(nt_game_logical_enemies(&g_game) == 0u);
+}
+
+/* The van brakes once past the player instead of running off the screen. */
+static void test_van_stays_in_reach(void)
+{
+    static uint8_t tiles[64u * 64u];
+    NtGameInput inp;
+    NtHandle h;
+    unsigned t;
+    float px;
+    memset(&inp, 0, sizeof(inp));
+    memset(tiles, 1, sizeof(tiles));
+    nt_game_init(&g_game, 0x7A18u);
+    nt_game_set_level(&g_game, tiles, 64u, 64u, 32u, 32u);
+    g_game.debug_run_godmode = 1u;
+    px = nt_game_player(&g_game)->x;
+    h = nt_game_spawn_boss(&g_game, NT_BOSS_VAN, px - 60.0f, nt_game_player(&g_game)->y - 60.0f, 0u);
+    assert(h.index != UINT16_MAX && g_game.boss_storage[h.index].vx > 0.0f);
+    for (t = 0u; t < 45u; ++t) nt_game_step(&g_game, inp);
+    assert(g_game.boss_storage[h.index].vx == 0.0f && g_game.boss_storage[h.index].phase >= 2u);
+    assert(fabsf(g_game.boss_storage[h.index].x - nt_game_player(&g_game)->x) < 130.0f);
+}
+
+/* All three consoles have to fall. */
+static void test_two_dead_technomancers_do_not_end_the_fight(void)
+{
+    static uint8_t tiles[64u * 64u];
+    NtGameInput inp;
+    NtHandle h[3];
+    unsigned i, t;
+    memset(&inp, 0, sizeof(inp));
+    memset(tiles, 1, sizeof(tiles));
+    nt_game_init(&g_game, 0x7EC1u);
+    nt_game_set_level(&g_game, tiles, 64u, 64u, 32u, 32u);
+    g_game.debug_run_godmode = 1u;
+    for (i = 0u; i < 3u; ++i) {
+        h[i] = nt_game_spawn_boss(&g_game, NT_BOSS_TECHNOMANCER, 700.0f + 200.0f * (float)i, 700.0f, 1u);
+        assert(h[i].index != UINT16_MAX);
+    }
+    {
+        uint32_t seen[NT_GAME_BOSS_CAPACITY];
+        memset(seen, 0, sizeof(seen));
+        assert(nt_game_next_boss_intro(&g_game, seen) < 0); /* the splash waits for the meeting */
+    }
+    (void)nt_game_damage_boss(&g_game, h[0].index, 100000.0f);
+    (void)nt_game_damage_boss(&g_game, h[1].index, 100000.0f);
+    for (t = 0u; t < 200u; ++t) nt_game_step(&g_game, inp);
+    assert(nt_game_logical_enemies(&g_game) > 0u && !g_game.portal_active);
+    assert(!g_game.boss_storage[h[2].index].dead);
 }
 
 /* A group of Technomancers gets one intro, not one each. */
@@ -967,11 +1017,155 @@ static unsigned fire_in_room(unsigned weapon_id, unsigned *most_shots)
     return before - after;
 }
 
+/* Against a wall the bullet mask (longer than the mutant is wide) overlaps it: shots going away or
+   along that wall must still fly, and shots into it must still die. */
+static void test_shooting_with_the_back_to_a_wall(void)
+{
+    static uint8_t tiles[32u * 32u];
+    static const float aims[3] = { 0.0f, 90.0f, 180.0f };
+    unsigned a, i, t;
+    for (a = 0u; a < 3u; ++a) {
+        NtGameInput inp;
+        NtEntity *pl;
+        float start_x, far = 0.0f;
+        memset(&inp, 0, sizeof(inp));
+        for (i = 0u; i < 32u * 32u; ++i) tiles[i] = (i % 32u) < 10u ? NT_TILE_WALL : NT_TILE_FLOOR;
+        nt_game_init(&g_game, 11u);
+        nt_game_set_level(&g_game, tiles, 32u, 32u, 14u, 16u);
+        g_game.debug_run_godmode = 1u;
+        inp.move_x = -1.0f;
+        for (t = 0u; t < 90u; ++t) nt_game_step(&g_game, inp);
+        inp.move_x = 0.0f;
+        for (t = 0u; t < 10u; ++t) nt_game_step(&g_game, inp);
+        pl = nt_entity_get(&g_game.entities, g_game.player);
+        assert(pl);
+        start_x = pl->x;
+        inp.aim_valid = true;
+        inp.aim_degrees = aims[a];
+        for (t = 0u; t < 6u; ++t) {
+            inp.fire_pressed = inp.fire_held = t == 1u;
+            nt_game_step(&g_game, inp);
+            for (i = 0u; i < NT_GAME_PROJECTILE_CAPACITY; ++i) {
+                const NtGameProjectile *p = &g_game.projectile_storage[i];
+                if (g_game.projectile_used[i] && !p->hostile) {
+                    const float d = hypotf(p->x - start_x, p->y - pl->y);
+                    if (d > far) far = d;
+                }
+            }
+        }
+        if (aims[a] == 180.0f) assert(far < 24.0f);
+        else assert(far > 40.0f);
+    }
+}
+
+/* Explosion/SmallExplosion: the mask only exists on frame 1 (ticks 3 and 4), so the cloud that is
+   still on screen afterwards does not hurt. */
+static void test_explosion_only_hurts_while_its_mask_exists(void)
+{
+    unsigned late;
+    for (late = 0u; late < 2u; ++late) {
+        NtGameInput inp;
+        NtEntity *pl;
+        static uint8_t tiles[32u * 32u];
+        unsigned t;
+        int before;
+        memset(&inp, 0, sizeof(inp));
+        memset(tiles, NT_TILE_FLOOR, sizeof(tiles));
+        nt_game_init(&g_game, 3u);
+        nt_game_set_level(&g_game, tiles, 32u, 32u, 16u, 16u);
+        pl = nt_entity_get(&g_game.entities, g_game.player);
+        assert(pl);
+        pl->hp = 40; before = 40;
+        nt_game_spawn_explosion_typed(&g_game, pl->x + (late ? 200.0f : 0.0f), pl->y, NT_EXPLO_NORMAL);
+        for (t = 0u; t < 8u; ++t) nt_game_step(&g_game, inp);
+        pl->hp = 40;
+        if (late) { g_game.blasts[0].x = pl->x; g_game.blasts[0].y = pl->y; }
+        nt_game_step(&g_game, inp);
+        for (t = 0u; t < 10u; ++t) nt_game_step(&g_game, inp);
+        assert(pl->hp == before);
+    }
+}
+
+/* Game over does not freeze the room: enemies keep going with nobody to aim at, the body takes
+   nothing, and a dead Melting has one last explosion. */
+static void test_the_world_goes_on_after_death(void)
+{
+    static const char *const names[] = {"Bandit", "Barrel", "BigMaggot", "BoneFish", "BuffGator", "Crab", "CrownGuardian", "DogGuardian",
+    "EliteGrunt", "EliteInspector", "EliteShielder", "ExploFreak", "ExploGuardian", "Exploder", "FastRat", "FireBaller",
+    "Freak", "FrogEgg", "Gator", "GoldBarrel", "GoldScorpion", "GoldSnowTank", "Grunt", "Guardian",
+    "HostileHorror", "Inspector", "InvLaserCrystal", "InvSpider", "Jock", "JungleAssassin", "JungleBandit", "JungleFly",
+    "LaserCrystal", "LightningCrystal", "Maggot", "MaggotSpawn", "MeleeBandit", "Mimic", "Molefish", "Molesarge",
+    "Necromancer", "PopoFreak", "RadChest", "RadChestBig", "RadMaggot", "RadMaggotChest", "Rat", "Ratking",
+    "RatkingRage", "Raven", "RhinoFreak", "Salamander", "Scorpion", "Shielder", "Sniper", "SnowBot",
+    "SnowBotCar", "SnowMan", "SnowTank", "Spider", "SuperFireBaller", "SuperFrog", "SuperMimic", "ToxicBarrel",
+    "Turret", "Turtle", "WaterMine", "WepMimic", "Wolf", "YVBoss" };
+    static uint8_t tiles[40u * 40u];
+    size_t n;
+    for (n = 0u; n < sizeof(names) / sizeof(names[0]); ++n) {
+        NtGameInput inp;
+        NtEntity *pl;
+        unsigned t;
+        memset(&inp, 0, sizeof(inp));
+        memset(tiles, NT_TILE_FLOOR, sizeof(tiles));
+        nt_game_init(&g_game, 0x900Du + (uint32_t)n);
+        nt_game_set_level(&g_game, tiles, 40u, 40u, 20u, 20u);
+        nt_game_set_character(&g_game, NT_RACE_MELTING);
+        pl = nt_entity_get(&g_game.entities, g_game.player);
+        assert(pl);
+        (void)nt_game_spawn_enemy(&g_game, names[n], pl->x + 90.0f, pl->y, 5u);
+        pl->hp = 0;
+        for (t = 0u; t < 40u; ++t) nt_game_step(&g_game, inp);
+        assert(g_game.game_over && g_game.team_down);
+        inp.move_x = 1.0f;
+        for (t = 0u; t < 120u; ++t) {
+            const float x = pl->x;
+            inp.ability_pressed = t == 1u;
+            pl = nt_entity_get(&g_game.entities, g_game.player);
+            assert(pl);
+            nt_game_step(&g_game, inp);
+            assert(pl->x == x && pl->hp <= 0);
+        }
+        assert(g_game.melt_last == 255u);
+    }
+}
+
+/* A rocket fired with the back to a wall flies away: its mask is as short behind as the mutant's. */
+static void test_rocket_with_the_back_to_a_wall(void)
+{
+    static uint8_t tiles[32u * 32u];
+    NtGameInput inp;
+    NtEntity *pl;
+    unsigned i, t, w;
+    memset(&inp, 0, sizeof(inp));
+    for (i = 0u; i < 32u * 32u; ++i) tiles[i] = (i % 32u) < 10u ? NT_TILE_WALL : NT_TILE_FLOOR;
+    nt_game_init(&g_game, 12u);
+    nt_game_set_level(&g_game, tiles, 32u, 32u, 14u, 16u);
+    inp.move_x = -1.0f;
+    for (t = 0u; t < 90u; ++t) nt_game_step(&g_game, inp);
+    inp.move_x = 0.0f;
+    for (t = 0u; t < 10u; ++t) nt_game_step(&g_game, inp);
+    for (w = 0u; w < nt_arsenal_weapon_count &&
+         strcmp(nt_arsenal_weapons[w].projectile_symbol, "Rocket") != 0; ++w) {}
+    assert(w < nt_arsenal_weapon_count);
+    g_game.weapon_index = w;
+    for (i = 0u; i < 6u; ++i) g_game.ammo[i] = 99u;
+    pl = nt_entity_get(&g_game.entities, g_game.player);
+    assert(pl);
+    pl->hp = 8;
+    inp.aim_valid = true;
+    inp.aim_degrees = 0.0f;
+    for (t = 0u; t < 20u; ++t) {
+        inp.fire_pressed = inp.fire_held = t == 1u;
+        nt_game_step(&g_game, inp);
+    }
+    assert(pl->hp == 8);
+}
+
 static unsigned gas_in_room(unsigned weapon_id)
 {
     unsigned shots, i, gas = 0u;
     (void)fire_in_room(weapon_id, &shots);
-    for (i = 0u; i < NT_GAME_DECOR_CAPACITY; ++i) gas += g_game.decor_storage[i].bullet_hit == 10u;
+    for (i = 0u; i < NT_GAME_DECOR_CAPACITY; ++i) gas += g_game.decor_storage[i].bullet_hit == NT_FX_TOXIC_GAS;
     return gas;
 }
 
@@ -993,9 +1187,10 @@ static void test_ultra_weapons_and_flare(void)
         NtGameInput inp;
         unsigned t;
         memset(&inp, 0, sizeof(inp));
-        for (t = 0u; t < 5u; ++t) nt_game_step(&g_game, inp);
+        for (t = 0u; t < 8u; ++t) nt_game_step(&g_game, inp);
     }
-    assert(hypotf(g_game.blasts[0].x - g_game.blasts[1].x, g_game.blasts[0].y - g_game.blasts[1].y) > 40.0f);
+    /* they only shove while both masks exist (two ticks): 4 px apart plus 2 x 2 x 6 */
+    assert(hypotf(g_game.blasts[0].x - g_game.blasts[1].x, g_game.blasts[0].y - g_game.blasts[1].y) > 20.0f);
 }
 
 /* A splinter that hits stays pinned on the enemy (BoltStick) with its own sprite, never piercing. */
@@ -1023,7 +1218,7 @@ static void test_splinter_pins_on_enemy(void)
         nt_game_step(&g_game, inp);
     }
     for (i = 0u; i < NT_GAME_DECOR_CAPACITY; ++i)
-        pins += g_game.decor_storage[i].bullet_hit == 63u && g_game.decor_storage[i].life_frames != 0u;
+        pins += g_game.decor_storage[i].bullet_hit == NT_FX_BOLT_STICK && g_game.decor_storage[i].life_frames != 0u;
     assert(pins >= 1u);
 }
 
@@ -1101,6 +1296,8 @@ int main(void)
     test_laser_hurts_bosses();
     test_van_does_not_hold_the_level();
     test_technomancers_share_one_intro();
+    test_two_dead_technomancers_do_not_end_the_fight();
+    test_van_stays_in_reach();
     test_bandit_and_bigdog_follow_gml();
     test_hostile_horror_follows_gml();
     test_captain_victory_follows_gml();
@@ -1111,5 +1308,9 @@ int main(void)
     test_big_guardian_ring_speeds();
     test_lil_hunter_death_leaves_body();
     test_blast_pushes_boss_out();
+    test_shooting_with_the_back_to_a_wall();
+    test_rocket_with_the_back_to_a_wall();
+    test_the_world_goes_on_after_death();
+    test_explosion_only_hurts_while_its_mask_exists();
     return 0;
 }

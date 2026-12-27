@@ -94,6 +94,7 @@ static int http_ask(NtOnline *o, const char *request)
     int status = 0;
     if (!o->io.open(o->io.ctx)) return 0;
     o->open = 1u;
+    const uint32_t asked = o->io.ms(o->io.ctx); /* connected: what follows is one round trip */
     while (left) {
         const int sent = o->io.write(o->io.ctx, from, left);
         if (sent < 0 || o->io.ms(o->io.ctx) - start > NT_ONLINE_HELLO_MS) return 0;
@@ -110,6 +111,7 @@ static int http_ask(NtOnline *o, const char *request)
         if (got >= 4u && memcmp(head + got - 4u, "\r\n\r\n", 4u) == 0) {
             head[got] = '\0';
             if (sscanf(head, "HTTP/1.%*d %d", &status) != 1) return 0;
+            o->list_ms = o->io.ms(o->io.ctx) - asked ? o->io.ms(o->io.ctx) - asked : 1u;
             return status;
         }
     }
@@ -136,9 +138,10 @@ static int open_room(NtOnline *o)
     }
     name[n] = '\0';
     (void)snprintf(request, sizeof(request),
-        "GET /room/%s?role=%s&key=%08lx&name=%s HTTP/1.1\r\nHost: nt3ds-relay.merimerixan.workers.dev\r\nUpgrade: websocket\r\n"
+        "GET /room/%s?role=%s&key=%08lx&name=%s%s HTTP/1.1\r\nHost: nt3ds-relay.merimerixan.workers.dev\r\nUpgrade: websocket\r\n"
         "Connection: Upgrade\r\nSec-WebSocket-Key: bnQzZHMtcmVsYXkta2V5IQ==\r\nSec-WebSocket-Version: 13\r\n\r\n",
-        o->code, o->host ? "host" : "guest", (unsigned long)o->key, name);
+        o->code, o->host ? "host" : "guest", (unsigned long)o->key, name, o->host && o->hidden ? "&private=1" : "");
+    o->told_ms = 0u; /* a new connection: the list has not heard the ping */
     shut(o);
     status = http_ask(o, request);
     if (status != 101) shut(o);
@@ -196,7 +199,7 @@ bool nt_online_join(NtOnline *o, const char *code)
 
 size_t nt_online_list(NtOnline *o)
 {
-    static const char request[] = "GET /list HTTP/1.0\r\nHost: nt3ds-relay.merimerixan.workers.dev\r\nConnection: close\r\n\r\n";
+    static const char request[] = "GET /list?v=2 HTTP/1.0\r\nHost: nt3ds-relay.merimerixan.workers.dev\r\nConnection: close\r\n\r\n";
     char body[512];
     size_t got = 0u;
     uint32_t start;
@@ -225,7 +228,15 @@ size_t nt_online_list(NtOnline *o)
             memcpy(code, line, NT_ONLINE_CODE_LEN);
             code[NT_ONLINE_CODE_LEN] = '\0';
             if (nt_online_clean_code(code, room->code)) {
-                (void)snprintf(room->name, sizeof(room->name), "%s", line + NT_ONLINE_CODE_LEN + 1u);
+                const char *name = line + NT_ONLINE_CODE_LEN + 1u;
+                unsigned long ms = 0u;
+                if (*name == '~') { /* "~85 NAME"; names cannot hold '~' */
+                    for (++name; *name >= '0' && *name <= '9'; ++name)
+                        if (ms < 10000u) ms = ms * 10u + (unsigned long)(*name - '0');
+                    if (*name == ' ') ++name;
+                }
+                room->ms = (uint16_t)(ms < 9999u ? ms : 9999u);
+                (void)snprintf(room->name, sizeof(room->name), "%s", name);
                 ++o->room_count;
             }
         }
@@ -320,6 +331,13 @@ NtOnlineState nt_online_poll(NtOnline *o)
         memcpy(stamp, &now, 4u);
         (void)queue_frame(o, OP_PING, stamp, 4u);
         o->ping_ms = now;
+    }
+    /* A public host waiting tells the list its ping, so others can judge the room before joining. */
+    if (o->host && !o->hidden && o->state == NT_ONLINE_WAITING && o->rtt_ms &&
+        (!o->told_ms || o->rtt_ms > o->told_ms + 40u || o->rtt_ms + 40u < o->told_ms)) {
+        char text[16];
+        const int n = snprintf(text, sizeof(text), "rtt %lu", (unsigned long)(o->rtt_ms < 9999u ? o->rtt_ms : 9999u));
+        if (queue_frame(o, OP_TEXT, (const uint8_t *)text, (size_t)n)) o->told_ms = o->rtt_ms;
     }
     if (!flush_out(o)) { dropped(o, now); return o->state; }
     pump_in(o, now);

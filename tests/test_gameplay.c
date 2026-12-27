@@ -130,7 +130,7 @@ static void test_debug_weapon_pickups(void)
         step(&b, 0, 0, 0, false, false, false);
         step(&b, 0, 0, 0, false, false, false);
         assert(bp->hp == 4);
-        assert(b.decor_storage[0].bullet_hit == 2u); /* SmallChestFade animation queued. */
+        assert(b.decor_storage[0].bullet_hit == NT_FX_PICKUP_FADE); /* SmallChestFade animation queued. */
         assert(nt_game_add_pickup(&b, NT_PICKUP_HEALTH, bp->x + 60.0f, bp->y,
             4.0f, 0u, 1));
         assert(!nt_game_pickup_nearest(&b));
@@ -324,6 +324,7 @@ static void test_maggot_spawn_corpse_keeps_base_gml_motion_without_mutation(void
         const float death_y = entity->y;
         entity->vx = 5.0f;
         entity->vy = 0.0f;
+        entity->hp = 99; /* no overkill, so only its own motion */
         assert(nt_game_damage_enemy(&game, spawn->entity, 99.0f, 0.0f, 0.0f));
         for (i = 0; i < NT_GAME_CORPSE_CAPACITY; ++i)
             if (game.corpse_storage[i].active &&
@@ -885,8 +886,8 @@ static void test_bullet_wall_destroy_spawns_animated_hit_fx(void)
         unsigned hit_fx = 0u, dust_fx = 0u;
         for (i = 0; i < NT_GAME_DECOR_CAPACITY; ++i) {
             if (game.decor_storage[i].age_frames >= game.decor_storage[i].life_frames) continue;
-            if (game.decor_storage[i].bullet_hit == 1u) ++hit_fx;
-            else if (game.decor_storage[i].bullet_hit == 19u) ++dust_fx;
+            if (game.decor_storage[i].bullet_hit == NT_FX_BULLET_HIT) ++hit_fx;
+            else if (game.decor_storage[i].bullet_hit == NT_FX_DUST) ++dust_fx;
         }
         /* projectile/Destroy_0.gml:1 (BulletHit) + Bullet1/Collision_Wall.gml:5 (Dust). */
         assert(hit_fx == 1u);
@@ -1083,7 +1084,7 @@ static void test_area1_enemy_regressions_from_gml(void)
     { NtGameInput input = {0}; nt_game_step(&game, input); }
     assert(enemy->fire_ticks == 0u);
     for (i = 0; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
-        if (game.projectile_used[i] && game.projectile_storage[i].hostile == 7u) break;
+        if (game.projectile_used[i] && game.projectile_storage[i].hostile == NT_FOE_SHOT_SLASH) break;
     assert(i < NT_GAME_PROJECTILE_CAPACITY);
 
     init_game(&game, 1185u);
@@ -1101,8 +1102,9 @@ static void test_area1_enemy_regressions_from_gml(void)
         }
         assert(sniper && maggot);
         assert(nt_game_damage_enemy(&game, sniper->entity, 99.0f, 0.0f, 0.0f));
-        assert(game.decor_storage[0].bullet_hit == 3u);
-        { NtGameInput input = {0}; nt_game_step(&game, input); }
+        assert(game.decor_storage[0].bullet_hit == NT_FX_EXPLOSION);
+        /* the mask of an explosion exists on ticks 3 and 4 */
+        { NtGameInput input = {0}; for (i = 0; i < 5u; ++i) nt_game_step(&game, input); }
         assert(nt_entity_get(&game.entities, maggot->entity)->hp < 22);
     }
 }
@@ -1161,7 +1163,7 @@ static void test_drop_pickups_expire_after_gml_blink_window(void)
     game.pickup_storage[i].lifetime_ticks = 1u;
     nt_game_step(&game, input);
     assert(!game.pickup_used[i]);
-    assert(game.decor_storage[0].bullet_hit == 2u); /* SmallChestFade from Alarm_0 expiry. */
+    assert(game.decor_storage[0].bullet_hit == NT_FX_PICKUP_FADE); /* SmallChestFade from Alarm_0 expiry. */
 }
 
 static void test_source_derived_chest_spawn_open_and_mimic_profiles(void)
@@ -1223,7 +1225,7 @@ static void test_source_derived_chest_spawn_open_and_mimic_profiles(void)
     {
         bool fx_open = false;
         for (i = 0; i < NT_GAME_DECOR_CAPACITY; ++i)
-            if (chest_game.decor_storage[i].bullet_hit == 6u &&
+            if (chest_game.decor_storage[i].bullet_hit == NT_FX_CHEST_OPEN &&
                 chest_game.decor_storage[i].life_frames == nt_chest_fx_open_ticks)
                 fx_open = true;
         assert(fx_open);
@@ -1318,7 +1320,7 @@ static void test_debug_jungle_fly_has_source_shooting_range(void)
     assert(fly->ammo < 3u); /* Alarm_1 range gate is reachable in the debug cell. */
     for (i = 0; i < 20u && fly->fire_ticks; ++i) nt_game_step(&game, input);
     for (i = 0; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
-        if (game.projectile_used[i] && game.projectile_storage[i].hostile == 6u)
+        if (game.projectile_used[i] && game.projectile_storage[i].hostile == NT_FOE_SHOT_MAGGOT)
             ++maggot_shots;
     assert(maggot_shots == 6u); /* JungleFly/Alarm_1 + Alarm_2: fire=6 burst. */
 }
@@ -1353,9 +1355,9 @@ static void test_grenade_fuse_creates_explosion(void)
     assert(nt_game_live_projectiles(&game) == 1u);
     assert(game.projectile_storage[i].area_effect && !game.projectile_storage[i].grenade);
     assert(game.projectile_storage[i].damage == 5.0f); /* Explosion/Create_0.gml:3 */
-    nt_game_step(&game, input);
+    for (size_t tick = 0u; tick < 5u; ++tick) nt_game_step(&game, input); /* the mask is on ticks 3 and 4 */
     assert(nt_game_logical_enemies(&game) == 0u); /* target is inside generated explosion mask */
-    for (size_t tick = 1u; tick < nt_projectile_visual_data.explosion_ticks; ++tick)
+    for (size_t tick = 5u; tick < nt_projectile_visual_data.explosion_ticks; ++tick)
         nt_game_step(&game, input);
     assert(nt_game_live_projectiles(&game) == 0u);
 }
@@ -1476,7 +1478,7 @@ static void test_debug_melee_bandit_starts_in_attack_range(void)
     for (i = 0; i < 14u; ++i) nt_game_step(&game, input);
     assert(melee->weapon_angle_offset == initial_weapon_angle);
     for (i = 0; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
-        if (game.projectile_used[i] && game.projectile_storage[i].hostile == 7u) break;
+        if (game.projectile_used[i] && game.projectile_storage[i].hostile == NT_FOE_SHOT_SLASH) break;
     assert(i < NT_GAME_PROJECTILE_CAPACITY);
 }
 
@@ -1493,7 +1495,7 @@ static void test_barrel_debug_entity_is_destructible_prop(void)
     assert(barrel && barrel->is_prop);
     assert(nt_game_logical_enemies(&game) == 0u);
     assert(nt_game_damage_enemy(&game, barrel->entity, 2.0f, 0.0f, 0.0f));
-    assert(game.decor_storage[0].bullet_hit == 3u); /* Barrel/Destroy creates Explosion. */
+    assert(game.decor_storage[0].bullet_hit == NT_FX_EXPLOSION); /* Barrel/Destroy creates Explosion. */
     assert(nt_game_logical_enemies(&game) == 0u);
 }
 
@@ -1796,7 +1798,7 @@ static void test_melee_slash_lifetime_and_enemy_abilities(void)
             if (!is_snowbot) force_decision(&game, 100.0f);
             nt_game_step(&game, input);
             for (i = 0; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
-                if (game.projectile_used[i] && game.projectile_storage[i].hostile == 17u) saw_car = true;
+                if (game.projectile_used[i] && game.projectile_storage[i].hostile == NT_FOE_SHOT_CAR) saw_car = true;
             for (i = 0; i < NT_GAME_ENEMY_CAPACITY; ++i)
                 if (game.enemy_used[i] && strcmp(game.enemy_storage[i].source->name, "SnowBot") == 0)
                     is_snowbot = true;
@@ -1815,8 +1817,8 @@ static void test_melee_slash_lifetime_and_enemy_abilities(void)
     {
         bool saw_rocket = false, saw_b4 = false;
         for (i = 0; i < NT_GAME_PROJECTILE_CAPACITY; ++i) if (game.projectile_used[i]) {
-            if (game.projectile_storage[i].hostile == 24u) saw_rocket = true;
-            if (game.projectile_storage[i].hostile == 5u) saw_b4 = true;
+            if (game.projectile_storage[i].hostile == NT_FOE_SHOT_GOLD_ROCKET) saw_rocket = true;
+            if (game.projectile_storage[i].hostile == NT_FOE_SHOT_BULLET4) saw_b4 = true;
         }
         assert(saw_rocket && saw_b4);
     }
@@ -1935,7 +1937,7 @@ static void test_etapa_h_characters_and_ratking_poponade(void)
         for (t = 0; t < 600u && !saw_shot; ++t) {
             nt_game_step(&game, input);
             for (i = 0; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
-                if (game.projectile_used[i] && game.projectile_storage[i].hostile == 9u)
+                if (game.projectile_used[i] && game.projectile_storage[i].hostile == NT_FOE_SHOT_IDPD_BULLET)
                     saw_shot = true;
         }
         assert(saw_shot);
@@ -2003,7 +2005,7 @@ static void test_etapa_h_characters_and_ratking_poponade(void)
             game.corpse_storage[0].y = necro->y;
             nt_game_step(&game, input);
             for (i = 0; i < NT_GAME_DECOR_CAPACITY; ++i)
-                if (game.decor_storage[i].bullet_hit == 7u && game.decor_storage[i].life_frames)
+                if (game.decor_storage[i].bullet_hit == NT_FX_REVIVE_CIRCLE && game.decor_storage[i].life_frames)
                     saw_rc = true;
         }
         assert(saw_rc);
@@ -2066,7 +2068,7 @@ static void test_etapa_h_characters_and_ratking_poponade(void)
         for (t = 0; t < 10u && !exploded; ++t) {
             nt_game_step(&game, input);
             for (i = 0; i < NT_GAME_DECOR_CAPACITY; ++i)
-                if (game.decor_storage[i].bullet_hit == 3u && game.decor_storage[i].life_frames)
+                if (game.decor_storage[i].bullet_hit == NT_FX_EXPLOSION && game.decor_storage[i].life_frames)
                     exploded = true;
         }
         assert(exploded);
@@ -2096,11 +2098,11 @@ static void test_35_item_gml_regressions(void)
         /* WaterMineExplode/Step_0.gml blows at its tenth frame, not on death. */
         nt_game_step(&game, input);
         for (i = 0; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
-            assert(!game.projectile_used[i] || game.projectile_storage[i].hostile != 8u);
+            assert(!game.projectile_used[i] || game.projectile_storage[i].hostile != NT_FOE_SHOT_BULLET3);
         for (tick = 0u; tick < 30u && game.mines[0].ticks; ++tick) nt_game_step(&game, input);
         nt_game_step(&game, input); /* its bullets leave the spawn queue */
         for (i = 0; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
-            if (game.projectile_used[i] && game.projectile_storage[i].hostile == 8u) ++b3;
+            if (game.projectile_used[i] && game.projectile_storage[i].hostile == NT_FOE_SHOT_BULLET3) ++b3;
         saw_explo = game.debug_last_explo_x > 0.0f;
         assert(b3 == 16u && saw_explo);
     }
@@ -2154,7 +2156,7 @@ static void test_35_item_gml_regressions(void)
         memset(hp, 0, sizeof(*hp));
         hp->x = pl->x + 16.0f; hp->y = pl->y;
         hp->vx = -2.0f; hp->vy = 0.0f;
-        hp->damage = 3.0f; hp->hostile = 3u;
+        hp->damage = 3.0f; hp->hostile = NT_FOE_SHOT_BULLET1;
         input.aim_valid = true; input.aim_degrees = 0.0f; input.fire_pressed = true;
         nt_game_step(&game, input);
         input.fire_pressed = false;
@@ -2171,7 +2173,7 @@ static void test_35_item_gml_regressions(void)
     {
         bool saw_b2 = false;
         for (i = 0; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
-            if (game.projectile_used[i] && game.projectile_storage[i].hostile == 4u) saw_b2 = true;
+            if (game.projectile_used[i] && game.projectile_storage[i].hostile == NT_FOE_SHOT_BULLET2) saw_b2 = true;
         assert(saw_b2);
     }
     for (i = 0; i < NT_GAME_ENEMY_CAPACITY; ++i)
@@ -2183,8 +2185,8 @@ static void test_35_item_gml_regressions(void)
         bool saw_pop = false, saw_orange = false;
         for (i = 0; i < NT_GAME_DECOR_CAPACITY; ++i) {
             if (!game.decor_storage[i].life_frames) continue;
-            if (game.decor_storage[i].bullet_hit == 4u) saw_pop = true;
-            if (game.decor_storage[i].bullet_hit == 3u) saw_orange = true;
+            if (game.decor_storage[i].bullet_hit == NT_FX_FLOOR_EXPLOSION) saw_pop = true;
+            if (game.decor_storage[i].bullet_hit == NT_FX_EXPLOSION) saw_orange = true;
         }
         assert(saw_pop && !saw_orange);
     }
@@ -2283,15 +2285,15 @@ static void test_16_item_gml_regressions(void)
         NtGameProjectile *p_typ1 = test_alloc_projectile(&game);
         NtGameProjectile *p_typ2 = test_alloc_projectile(&game);
         NtGameProjectile *p_typ0 = test_alloc_projectile(&game);
-        p_typ1->x = pl->x + 16.0f; p_typ1->y = pl->y; p_typ1->vx = -2.0f; p_typ1->hostile = 9u; p_typ1->visual_kind = 9u;
-        p_typ2->x = pl->x + 16.0f; p_typ2->y = pl->y; p_typ2->vx = -2.0f; p_typ2->hostile = 17u; p_typ2->visual_kind = 17u;
-        p_typ0->x = pl->x + 16.0f; p_typ0->y = pl->y; p_typ0->vx = -2.0f; p_typ0->hostile = 16u; p_typ0->visual_kind = 16u;
+        p_typ1->x = pl->x + 16.0f; p_typ1->y = pl->y; p_typ1->vx = -2.0f; p_typ1->hostile = NT_FOE_SHOT_IDPD_BULLET; p_typ1->visual_kind = NT_FOE_SHOT_IDPD_BULLET;
+        p_typ2->x = pl->x + 16.0f; p_typ2->y = pl->y; p_typ2->vx = -2.0f; p_typ2->hostile = NT_FOE_SHOT_CAR; p_typ2->visual_kind = NT_FOE_SHOT_CAR;
+        p_typ0->x = pl->x + 16.0f; p_typ0->y = pl->y; p_typ0->vx = -2.0f; p_typ0->hostile = NT_FOE_SHOT_LASER; p_typ0->visual_kind = NT_FOE_SHOT_LASER;
         input.aim_valid = true; input.aim_degrees = 0.0f; input.fire_pressed = true;
         nt_game_step(&game, input);
         input.fire_pressed = false;
         nt_game_step(&game, input);
-        assert(p_typ1->hostile == 0u && p_typ1->visual_kind == 9u); /* Kept IDPDBullet sprite! */
-        assert(p_typ0->hostile == 16u); /* Laser unaffected! */
+        assert(p_typ1->hostile == 0u && p_typ1->visual_kind == NT_FOE_SHOT_IDPD_BULLET); /* Kept IDPDBullet sprite! */
+        assert(p_typ0->hostile == NT_FOE_SHOT_LASER); /* Laser unaffected! */
     }
 
     /* 2) SnowMan prop never slides on hit and spawns 3 Bandits on death. */
@@ -2350,9 +2352,9 @@ static void test_17_item_round2_regressions(void)
             if (strcmp(game.enemy_storage[i].source->name, "Bandit") == 0) bandit_hp0 = e->hp;
         }
         /* IDPDBullet at Bandit -> damages Bandit. */
-        pb->x = 259.0f; pb->y = 220.0f; pb->vx = 2.0f; pb->damage = 2.0f; pb->hostile = 9u; pb->visual_kind = 9u;
+        pb->x = 259.0f; pb->y = 220.0f; pb->vx = 2.0f; pb->damage = 2.0f; pb->hostile = NT_FOE_SHOT_IDPD_BULLET; pb->visual_kind = NT_FOE_SHOT_IDPD_BULLET;
         /* EnemyBullet1 at Grunt -> damages Grunt. */
-        eb->x = 219.0f; eb->y = 220.0f; eb->vx = 2.0f; eb->damage = 2.0f; eb->hostile = 3u; eb->visual_kind = 3u;
+        eb->x = 219.0f; eb->y = 220.0f; eb->vx = 2.0f; eb->damage = 2.0f; eb->hostile = NT_FOE_SHOT_BULLET1; eb->visual_kind = NT_FOE_SHOT_BULLET1;
         nt_game_step(&game, input);
         for (i = 0; i < NT_GAME_ENEMY_CAPACITY; ++i) if (game.enemy_used[i]) {
             const NtEntity *e = nt_entity_get_const(&game.entities, game.enemy_storage[i].entity);
@@ -2366,7 +2368,7 @@ static void test_17_item_round2_regressions(void)
     nt_game_set_level(&game, map, W, H, 2u, 2u);
     {
         NtGameProjectile *b3 = test_alloc_projectile(&game);
-        b3->x = 200.0f; b3->y = 200.0f; b3->vx = 10.0f; b3->hostile = 8u; b3->visual_kind = 8u;
+        b3->x = 200.0f; b3->y = 200.0f; b3->vx = 10.0f; b3->hostile = NT_FOE_SHOT_BULLET3; b3->visual_kind = NT_FOE_SHOT_BULLET3;
         for (i = 0; i < 20u; ++i) nt_game_step(&game, input);
         assert(nt_game_live_projectiles(&game) == 0u);
     }
@@ -2407,12 +2409,12 @@ static void test_17_item_round2_regressions(void)
         const NtEntity *pl = nt_game_player(&game);
         NtGameProjectile *nade = test_alloc_projectile(&game);
         nade->x = pl->x + 16.0f; nade->y = pl->y; nade->vx = -1.0f;
-        nade->hostile = 19u; nade->visual_kind = 19u; nade->lifetime_ticks = 90u;
+        nade->hostile = NT_FOE_SHOT_POPO_GRENADE; nade->visual_kind = NT_FOE_SHOT_POPO_GRENADE; nade->lifetime_ticks = 90u;
         input.aim_valid = true; input.aim_degrees = 0.0f; input.fire_pressed = true;
         nt_game_step(&game, input);
         input.fire_pressed = false;
         nt_game_step(&game, input);
-        assert(nade->hostile == 0u && nade->visual_kind == 19u && nade->vx > 10.0f);
+        assert(nade->hostile == 0u && nade->visual_kind == NT_FOE_SHOT_POPO_GRENADE && nade->vx > 10.0f);
     }
 
     /* 6) Active Turret sets alarm[1] = 10..15 after finishing its 10-round burst (Turret/Alarm_2.gml:14). */
@@ -2447,17 +2449,17 @@ static void test_17_item_round2_regressions(void)
         NtGameProjectile *p_car = test_alloc_projectile(&game);
         NtGameProjectile *p_guard = test_alloc_projectile(&game);
         bool saw_rocket_explo = false;
-        p_green->x = pl->x + 16.0f; p_green->y = pl->y; p_green->vx = -2.0f; p_green->hostile = 4u; p_green->visual_kind = 4u;
-        p_rocket->x = pl->x + 16.0f; p_rocket->y = pl->y; p_rocket->vx = -2.0f; p_rocket->hostile = 12u; p_rocket->visual_kind = 12u;
-        p_car->x = pl->x + 16.0f; p_car->y = pl->y; p_car->vx = -2.0f; p_car->hostile = 17u; p_car->visual_kind = 17u;
-        p_guard->x = pl->x + 16.0f; p_guard->y = pl->y; p_guard->vx = -2.0f; p_guard->hostile = 14u; p_guard->visual_kind = 14u;
+        p_green->x = pl->x + 16.0f; p_green->y = pl->y; p_green->vx = -2.0f; p_green->hostile = NT_FOE_SHOT_BULLET2; p_green->visual_kind = NT_FOE_SHOT_BULLET2;
+        p_rocket->x = pl->x + 16.0f; p_rocket->y = pl->y; p_rocket->vx = -2.0f; p_rocket->hostile = NT_FOE_SHOT_JOCK_ROCKET; p_rocket->visual_kind = NT_FOE_SHOT_JOCK_ROCKET;
+        p_car->x = pl->x + 16.0f; p_car->y = pl->y; p_car->vx = -2.0f; p_car->hostile = NT_FOE_SHOT_CAR; p_car->visual_kind = NT_FOE_SHOT_CAR;
+        p_guard->x = pl->x + 16.0f; p_guard->y = pl->y; p_guard->vx = -2.0f; p_guard->hostile = NT_FOE_SHOT_GUARDIAN_BULLET; p_guard->visual_kind = NT_FOE_SHOT_GUARDIAN_BULLET;
         input.aim_valid = true; input.aim_degrees = 0.0f; input.fire_pressed = true;
         nt_game_step(&game, input);
         input.fire_pressed = false;
         nt_game_step(&game, input);
-        assert(p_car->hostile == 0u && p_car->visual_kind == 17u && p_car->vx > 10.0f);
+        assert(p_car->hostile == 0u && p_car->visual_kind == NT_FOE_SHOT_CAR && p_car->vx > 10.0f);
         for (i = 0; i < NT_GAME_DECOR_CAPACITY; ++i)
-            if (game.decor_storage[i].life_frames && game.decor_storage[i].bullet_hit == 3u)
+            if (game.decor_storage[i].life_frames && game.decor_storage[i].bullet_hit == NT_FX_EXPLOSION)
                 saw_rocket_explo = true;
         assert(saw_rocket_explo);
     }
@@ -2701,7 +2703,7 @@ static void test_revision1_etapa_c_critical_regressions(void)
         gas = (NtGameShell *)nt_ring_push(&game.decor_ring);
         assert(gas != NULL);
         memset(gas, 0, sizeof(*gas));
-        gas->x = 192.0f; gas->y = 192.0f; gas->life_frames = 90u; gas->age_frames = 10u; gas->bullet_hit = 10u;
+        gas->x = 192.0f; gas->y = 192.0f; gas->life_frames = 90u; gas->age_frames = 10u; gas->bullet_hit = NT_FX_TOXIC_GAS;
         step(&game, 0, 0, 0.0f, false, false, false);
         for (i = 0; i < NT_GAME_ENEMY_CAPACITY; ++i)
             if (game.enemy_used[i] && game.enemy_storage[i].active &&
@@ -2733,8 +2735,8 @@ static void test_revision1_etapa_c_critical_regressions(void)
         assert(nt_game_live_enemies(&game) == 0u);
         for (i = 0; i < NT_GAME_DECOR_CAPACITY; ++i) {
             if (!game.decor_storage[i].life_frames) continue;
-            if (game.decor_storage[i].bullet_hit == 4u) ++pops;
-            if (game.decor_storage[i].bullet_hit == 10u) ++gas_cnt;
+            if (game.decor_storage[i].bullet_hit == NT_FX_FLOOR_EXPLOSION) ++pops;
+            if (game.decor_storage[i].bullet_hit == NT_FX_TOXIC_GAS) ++gas_cnt;
         }
         assert(pops >= 5u && gas_cnt >= 15u);
         /* SuperFrog/Destroy_0.gml: 20 queued shots (it moves before touching). */
@@ -2789,7 +2791,7 @@ static void test_revision1_etapa_d_important_regressions(void)
             }
         step(&game, 0, 0, 0.0f, false, false, false);
         for (i = 0; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
-            if (game.projectile_used[i] && game.projectile_storage[i].hostile == 4u) {
+            if (game.projectile_used[i] && game.projectile_storage[i].hostile == NT_FOE_SHOT_BULLET2) {
                 const float ang = atan2f(-game.projectile_storage[i].vy, game.projectile_storage[i].vx) * 180.0f / 3.14159265f;
                 assert(fabsf(fabsf(ang) - 20.0f) <= 3.5f);
                 ++spawned;
@@ -2818,14 +2820,14 @@ static void test_revision1_etapa_d_important_regressions(void)
             }
         step(&game, 0, 0, 0.0f, false, false, false);
         for (i = 0; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
-            if (game.projectile_used[i] && game.projectile_storage[i].hostile == 11u) {
+            if (game.projectile_used[i] && game.projectile_storage[i].hostile == NT_FOE_SHOT_POPO_PLASMA) {
                 const float spd = hypotf(game.projectile_storage[i].vx, game.projectile_storage[i].vy);
                 if (fabsf(spd - 1.5f) < 0.1f) saw_slow = true;
             }
         for (tick = 0; tick < 5u; ++tick)
             step(&game, 0, 0, 0.0f, false, false, false);
         for (i = 0; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
-            if (game.projectile_used[i] && game.projectile_storage[i].hostile == 11u) {
+            if (game.projectile_used[i] && game.projectile_storage[i].hostile == NT_FOE_SHOT_POPO_PLASMA) {
                 const float spd = hypotf(game.projectile_storage[i].vx, game.projectile_storage[i].vy);
                 if (fabsf(spd - 7.0f) < 0.1f) saw_fast = true;
             }
@@ -2854,7 +2856,7 @@ static void test_revision1_etapa_d_important_regressions(void)
             force_decision(&game, 120.0f);
             step(&game, 0, 0, 0.0f, false, false, false);
             for (i = 0; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
-                if (game.projectile_used[i] && game.projectile_storage[i].hostile == 14u) {
+                if (game.projectile_used[i] && game.projectile_storage[i].hostile == NT_FOE_SHOT_GUARDIAN_BULLET) {
                     const float spd = hypotf(game.projectile_storage[i].vx, game.projectile_storage[i].vy);
                     if (fabsf(spd - 1.0f) < 0.15f) ++slow_cnt;
                     else if (fabsf(spd - 2.0f) < 0.15f) ++fast_cnt;
@@ -2878,7 +2880,7 @@ static void test_revision1_etapa_d_important_regressions(void)
             }
         step(&game, 0, 0, 0.0f, false, false, false);
         for (i = 0; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
-            if (game.projectile_used[i] && game.projectile_storage[i].hostile == 15u) {
+            if (game.projectile_used[i] && game.projectile_storage[i].hostile == NT_FOE_SHOT_EXPLO_GUARDIAN_BULLET) {
                 assert(fabsf(game.projectile_storage[i].damage - 2.0f) < 0.01f);
                 ++bolts;
             }
@@ -2921,7 +2923,7 @@ static void test_revision1_etapa_d_important_regressions(void)
                     strcmp(game.enemy_storage[i].source->name, "SnowBot") == 0)
                     became_snowbot = true;
             for (i = 0; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
-                if (game.projectile_used[i] && game.projectile_storage[i].hostile == 17u) saw_car = true;
+                if (game.projectile_used[i] && game.projectile_storage[i].hostile == NT_FOE_SHOT_CAR) saw_car = true;
         }
         assert(saw_car && became_snowbot);
     }
@@ -2996,7 +2998,7 @@ static void test_skeleton_and_frog(void)
     circle = (NtGameShell *)nt_ring_push(&game.decor_ring);
     memset(circle, 0, sizeof(*circle));
     circle->x = pl->x; circle->y = pl->y;
-    circle->life_frames = 30u; circle->bullet_hit = 7u;
+    circle->life_frames = 30u; circle->bullet_hit = NT_FX_REVIVE_CIRCLE;
     game.level = 5u;
     (void)nt_game_damage_player(&game, 50.0f, 0.0f);
     nt_game_step(&game, input);

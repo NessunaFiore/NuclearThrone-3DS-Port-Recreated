@@ -36,15 +36,15 @@ static void draw_corner_popup(void)
     }
     if (!title) { g_corner.on = false; return; }
     frame = ticks < 3u ? ticks : 3u;
-    draw_ui_sprite(UI_UNLOCK_SPLAT + frame, 310.0f, 224.0f, 0.95f, 1.0f); /* bottom right */
+    draw_ui_sprite(UI_UNLOCK_SPLAT + frame, 310.0f - view_pad(), 224.0f, 0.95f, 1.0f); /* bottom right */
     if (frame < 3u) return;
     snprintf(line, sizeof(line), "%s", title);
     y = 216.0f;
     if (text) {
-        draw_pause_line(398.0f - nt_font_measure_width(1.0f, text), y + 10.0f, text,
+        draw_pause_line(398.0f - view_pad() - nt_font_measure_width(1.0f, text), y + 10.0f, text,
             C2D_Color32(195, 210, 225, 255));
     }
-    draw_pause_line(398.0f - nt_font_measure_width(1.0f, line), y, line, BIG_WHITE);
+    draw_pause_line(398.0f - view_pad() - nt_font_measure_width(1.0f, line), y, line, BIG_WHITE);
 }
 
 static void draw_unlock_popup(void)
@@ -104,9 +104,7 @@ static void render_unlock_screen(void)
     }
     C2D_TargetClear(g_top, C2D_Color32(0, 0, 0, 255));
     C2D_SceneBegin(g_top);
-    g_spiral_lite = true;
     draw_spiral(&g_title_spiral, 1, 200.0f, 120.0f, false);
-    g_spiral_lite = false;
     C2D_DrawRectSolid(0.0f, 0.0f, 0.5f, 400.0f, 240.0f, C2D_Color32(0, 0, 0, 153));
     if (splat > 1u && g_charselect_sheet) { /* sprBigPortrait at centre - 60, origin 40,243 */
         const size_t frame = race >= NT_RACE_SKELETON
@@ -220,67 +218,8 @@ static void draw_other_health(const NtAreaAtlas *atlas, size_t sheet_count, floa
     }
 }
 
-static void render_hud_local(unsigned fps)
+static bool render_language_bottom(void)
 {
-    static char buffer[1024];
-    C2D_Text text;
-    const NtAreaParams *params = current_area_params();
-    const NtWeaponData *weapon = nt_game_current_weapon(&g_game);
-    const NtEntity *player = nt_game_player(&g_game);
-    if (unlock_screen_active()) {
-        render_unlock_bottom();
-        return;
-    }
-    if (g_start_mode_confirmed && (g_epilogue_loading || g_game.win_state == NT_WIN_DONE)) {
-        C2D_TargetClear(g_bottom, C2D_Color32(0, 0, 0, 255));
-        C2D_SceneBegin(g_bottom);
-        return;
-    }
-    if (g_game.win_state >= NT_WIN_CREDITS && g_game.win_state <= NT_WIN_EPILOGUE_LOAD &&
-        g_start_mode_confirmed) {
-        render_credits_bottom();
-        return;
-    }
-    /* LevCont/Draw_64.gml keeps the HUD, without the weapons, over the level-up screen. */
-    const bool levelup = g_game.mutation_screen_active || g_game.crown_screen_active;
-    if (!levelup) {
-    if (death_screen()) {
-        render_death_bottom();
-        return;
-    }
-    if (g_paused && g_start_mode_confirmed && !g_gallery_mode && !g_char_select_mode) {
-        render_pause_bottom();
-        return;
-    }
-    if (g_rk.phase != RK_OFF && title_menu_active() && !g_title_settings) {
-        render_rank_bottom();
-        return;
-    }
-    if (g_coop_menu != COOP_OFF && title_menu_active() && !g_title_settings) {
-        C2D_TargetClear(g_bottom, C2D_Color32(0, 0, 0, 255));
-        C2D_SceneBegin(g_bottom);
-        render_coop_bottom();
-        return;
-    }
-    if (g_mode_menu && title_menu_active() && !g_title_settings) {
-        C2D_TargetClear(g_bottom, C2D_Color32(0, 0, 0, 255));
-        C2D_SceneBegin(g_bottom);
-        render_mode_bottom();
-        return;
-    }
-    if (g_stats_open && title_menu_active()) {
-        if (g_achievements_open) render_achievements_bottom();
-        else render_stats_bottom();
-        return;
-    }
-    if (g_title_credits || (title_menu_active() && !g_title_settings)) {
-        render_title_bottom();
-        return;
-    }
-    if (title_menu_active()) {
-        render_pause_bottom();
-        return;
-    }
     if (!g_language_confirmed) {
         C2D_TargetClear(g_bottom, C2D_Color32(0, 0, 0, 255));
         C2D_SceneBegin(g_bottom);
@@ -295,12 +234,13 @@ static void render_hud_local(unsigned fps)
         (void)draw_centered_text(160.0f, 200.0f,
             nt_language_get(g_language, NT_TEXT_SELECTOR_HINT), 300.0f,
             C2D_Color32(235, 242, 250, 255));
-        return;
+        return true;
     }
-    if (g_char_select_mode) {
-        render_char_select_bottom();
-        return;
-    }
+    return false;
+}
+
+static bool render_gallery_bottom(C2D_Text *text)
+{
     if (g_gallery_mode) {
         static const char *const sec_es[4] = { "Enemigos", "Personajes", "Props", "Armas" };
         static const char *const sec_en[4] = { "Enemies", "Characters", "Props", "Weapons" };
@@ -309,9 +249,9 @@ static void render_hud_local(unsigned fps)
         C2D_TargetClear(g_bottom, C2D_Color32(18, 27, 38, 255));
         C2D_SceneBegin(g_bottom);
         C2D_TextBufClear(g_text_buffer);
-        C2D_TextParse(&text, g_text_buffer,
+        C2D_TextParse(text, g_text_buffer,
             g_language == NT_LANGUAGE_ES ? "GALERIA DE SPRITES" : "SPRITE GALLERY");
-        C2D_DrawText(&text, C2D_WithColor, 12.0f, 14.0f, 0.1f, 0.62f, 0.62f,
+        C2D_DrawText(text, C2D_WithColor, 12.0f, 14.0f, 0.1f, 0.62f, 0.62f,
             C2D_Color32(255, 240, 140, 255));
         for (s = 0u; s < 3u; ++s) {
             const char *lbl = (g_language == NT_LANGUAGE_ES) ? sec_es[s] : sec_en[s];
@@ -320,19 +260,24 @@ static void render_hud_local(unsigned fps)
             snprintf(line, sizeof(line), "%s %s (%u)",
                 (g_gallery_section == s) ? ">" : " ", lbl, total);
             C2D_TextBufClear(g_text_buffer);
-            C2D_TextParse(&text, g_text_buffer, line);
-            C2D_DrawText(&text, C2D_WithColor, 18.0f, 48.0f + (float)s * 26.0f, 0.1f, 0.54f, 0.54f,
+            C2D_TextParse(text, g_text_buffer, line);
+            C2D_DrawText(text, C2D_WithColor, 18.0f, 48.0f + (float)s * 26.0f, 0.1f, 0.54f, 0.54f,
                 (g_gallery_section == s) ? C2D_Color32(255, 245, 170, 255) : C2D_Color32(200, 220, 235, 255));
         }
         C2D_TextBufClear(g_text_buffer);
-        C2D_TextParse(&text, g_text_buffer,
+        C2D_TextParse(text, g_text_buffer,
             g_language == NT_LANGUAGE_ES ?
                 "L/R: cambiar seccion | Izq/Der: elemento\nArr/Abj: estado | B: volver al menu" :
                 "L/R: switch section | Left/Right: item\nUp/Down: state | B: back to menu");
-        C2D_DrawText(&text, C2D_WithColor, 12.0f, 170.0f, 0.1f, 0.42f, 0.42f,
+        C2D_DrawText(text, C2D_WithColor, 12.0f, 170.0f, 0.1f, 0.42f, 0.42f,
             C2D_Color32(175, 215, 225, 255));
-        return;
+        return true;
     }
+    return false;
+}
+
+static bool render_debug_map_bottom(C2D_Text *text, const NtAreaParams *params)
+{
     if (g_debug_map_mode) {
         const NtBossData *dbg_bd = g_debug_bosses_mode ? nt_boss_by_id(g_debug_boss_cursor) : NULL;
         const NtSecretEventDef *dbg_ev = g_debug_events_mode ? nt_secret_event_by_kind(g_debug_event_cursor) : NULL;
@@ -348,7 +293,7 @@ static void render_hud_local(unsigned fps)
         C2D_TargetClear(g_bottom, C2D_Color32(18, 27, 38, 255));
         C2D_SceneBegin(g_bottom);
         C2D_TextBufClear(g_text_buffer);
-        C2D_TextParse(&text, g_text_buffer,
+        C2D_TextParse(text, g_text_buffer,
             g_debug_events_mode ?
                 (g_language == NT_LANGUAGE_ES ? "MAPA DEBUG — SALA DE EVENTOS" : "DEBUG MAP — EVENT ROOM") :
             g_debug_bosses_mode ?
@@ -358,19 +303,19 @@ static void render_hud_local(unsigned fps)
             g_debug_props_mode ?
                 (g_language == NT_LANGUAGE_ES ? "MAPA DEBUG — PROPS DESTRUCTIBLES" : "DEBUG MAP — DESTRUCTIBLE PROPS") :
                 nt_language_get(g_language, NT_TEXT_DEBUG_TITLE));
-        C2D_DrawText(&text, C2D_WithColor, 6, 6, 0.1f, 0.42f, 0.42f,
+        C2D_DrawText(text, C2D_WithColor, 6, 6, 0.1f, 0.42f, 0.42f,
             C2D_Color32(255, 242, 190, 255));
         C2D_TextBufClear(g_text_buffer);
-        C2D_TextParse(&text, g_text_buffer, name);
-        C2D_DrawText(&text, C2D_WithColor, 6, 42, 0.1f, 0.55f, 0.55f,
+        C2D_TextParse(text, g_text_buffer, name);
+        C2D_DrawText(text, C2D_WithColor, 6, 42, 0.1f, 0.55f, 0.55f,
             C2D_Color32(235, 242, 250, 255));
         if (g_debug_events_mode) {
             char ind[96];
             if (nt_game_format_event_debug_indicator(&g_game, g_language != NT_LANGUAGE_ES,
                     ind, sizeof(ind)) > 0u) {
                 C2D_TextBufClear(g_text_buffer);
-                C2D_TextParse(&text, g_text_buffer, ind);
-                C2D_DrawText(&text, C2D_WithColor, 6, 66, 0.1f, 0.36f, 0.36f,
+                C2D_TextParse(text, g_text_buffer, ind);
+                C2D_DrawText(text, C2D_WithColor, 6, 66, 0.1f, 0.36f, 0.36f,
                     C2D_Color32(150, 255, 190, 255));
             }
         } else if (g_debug_bosses_mode) {
@@ -378,8 +323,8 @@ static void render_hud_local(unsigned fps)
             if (nt_game_format_boss_debug_indicator(&g_game, g_language != NT_LANGUAGE_ES,
                     ind, sizeof(ind)) > 0u) {
                 C2D_TextBufClear(g_text_buffer);
-                C2D_TextParse(&text, g_text_buffer, ind);
-                C2D_DrawText(&text, C2D_WithColor, 6, 66, 0.1f, 0.38f, 0.38f,
+                C2D_TextParse(text, g_text_buffer, ind);
+                C2D_DrawText(text, C2D_WithColor, 6, 66, 0.1f, 0.38f, 0.38f,
                     C2D_Color32(255, 165, 140, 255));
             }
         } else if (g_debug_weapons_mode) {
@@ -387,8 +332,8 @@ static void render_hud_local(unsigned fps)
             if (nt_game_format_weapon_debug_indicator(&g_game, g_language != NT_LANGUAGE_ES,
                     ind, sizeof(ind)) > 0u) {
                 C2D_TextBufClear(g_text_buffer);
-                C2D_TextParse(&text, g_text_buffer, ind);
-                C2D_DrawText(&text, C2D_WithColor, 6, 66, 0.1f, 0.38f, 0.38f,
+                C2D_TextParse(text, g_text_buffer, ind);
+                C2D_DrawText(text, C2D_WithColor, 6, 66, 0.1f, 0.38f, 0.38f,
                     C2D_Color32(140, 240, 255, 255));
             }
         } else if (!g_debug_props_mode) {
@@ -396,13 +341,13 @@ static void render_hud_local(unsigned fps)
             if (nt_game_format_debug_indicator(&g_game, g_language != NT_LANGUAGE_ES,
                     ind, sizeof(ind)) > 0u) {
                 C2D_TextBufClear(g_text_buffer);
-                C2D_TextParse(&text, g_text_buffer, ind);
-                C2D_DrawText(&text, C2D_WithColor, 6, 66, 0.1f, 0.40f, 0.40f,
+                C2D_TextParse(text, g_text_buffer, ind);
+                C2D_DrawText(text, C2D_WithColor, 6, 66, 0.1f, 0.40f, 0.40f,
                     C2D_Color32(140, 240, 255, 255));
             }
         }
         C2D_TextBufClear(g_text_buffer);
-        C2D_TextParse(&text, g_text_buffer,
+        C2D_TextParse(text, g_text_buffer,
             g_debug_events_mode ?
                 (g_language == NT_LANGUAGE_ES ? "L/R evento (1-8) | X dispara/reinicia" : "L/R event (1-8) | X trigger/reset") :
             g_debug_bosses_mode ?
@@ -412,33 +357,32 @@ static void render_hud_local(unsigned fps)
             g_debug_props_mode ?
                 (g_language == NT_LANGUAGE_ES ? "L/R cambia zona" : "L/R change area") :
                 nt_language_get(g_language, NT_TEXT_DEBUG_CELL_HINT));
-        C2D_DrawText(&text, C2D_WithColor, 6, 88, 0.1f, 0.42f, 0.42f,
+        C2D_DrawText(text, C2D_WithColor, 6, 88, 0.1f, 0.42f, 0.42f,
             C2D_Color32(190, 220, 230, 255));
         C2D_TextBufClear(g_text_buffer);
-        C2D_TextParse(&text, g_text_buffer,
+        C2D_TextParse(text, g_text_buffer,
             nt_language_get(g_language, NT_TEXT_DEBUG_RESET_HINT));
-        C2D_DrawText(&text, C2D_WithColor, 6, 116, 0.1f, 0.44f, 0.44f,
+        C2D_DrawText(text, C2D_WithColor, 6, 116, 0.1f, 0.44f, 0.44f,
             C2D_Color32(190, 220, 230, 255));
         C2D_TextBufClear(g_text_buffer);
-        C2D_TextParse(&text, g_text_buffer,
+        C2D_TextParse(text, g_text_buffer,
             g_language == NT_LANGUAGE_ES ? "SEL: Enem/Prop/Arm/Jef/Ev | Y: Arma" : "SEL: Enem/Prop/Wep/Bos/Ev | Y: Wep");
-        C2D_DrawText(&text, C2D_WithColor, 6, 144, 0.1f, 0.40f, 0.40f,
+        C2D_DrawText(text, C2D_WithColor, 6, 144, 0.1f, 0.40f, 0.40f,
             C2D_Color32(170, 230, 185, 255));
         C2D_TextBufClear(g_text_buffer);
-        C2D_TextParse(&text, g_text_buffer,
+        C2D_TextParse(text, g_text_buffer,
             nt_language_get(g_language, NT_TEXT_DEBUG_FIRE_HINT));
-        C2D_DrawText(&text, C2D_WithColor, 6, 196, 0.1f, 0.36f, 0.36f,
+        C2D_DrawText(text, C2D_WithColor, 6, 196, 0.1f, 0.36f, 0.36f,
             C2D_Color32(190, 220, 230, 255));
         draw_touch_weapon_card();
-        return;
+        return true;
     }
-    }
-    (void)fps; (void)params; (void)buffer; (void)player; (void)text;
-    C2D_TargetClear(g_bottom, levelup ? C2D_Color32(0, 0, 0, 255) : C2D_Color32(18, 27, 38, 255));
-    C2D_SceneBegin(g_bottom);
-    if (levelup) draw_spiral(&g_levelup_spiral, current_area_id(), 160.0f, 120.0f, false);
-    else draw_side_art();
-    /* 1. Top-left corner: Larger HP bar (text centered in fntM1) + Larger Rad Flask right next to it! */
+    return false;
+}
+
+/* Top-left corner: the health bar and the rad flask beside it. */
+static void draw_hud_health(void)
+{
     {
         const NtAreaAtlas *atlas = g_sheet_area >= 0 ? nt_area_atlas_find(g_sheet_area) : NULL;
         const size_t sheet_count = g_sheet ? C2D_SpriteSheetCount(g_sheet) : 0u;
@@ -567,13 +511,11 @@ static void render_hud_local(unsigned fps)
             }
         }
     }
-    const bool duo = g_game.active_player_count > 1u;
-    const float mut_top = duo ? 30.0f : 6.0f; /* co-op: the other player's health sits above the mutations */
-    if (duo) {
-        const NtAreaAtlas *atlas = g_sheet_area >= 0 ? nt_area_atlas_find(g_sheet_area) : NULL;
-        draw_other_health(atlas, g_sheet ? C2D_SpriteSheetCount(g_sheet) : 0u, 314.0f - 88.0f * 1.2f, 7.0f, 1.2f);
-    }
-    /* 2. Directly below HP bar: GML 1:1 Weapon silhouettes + reload sweep inside silhouette! */
+}
+
+/* Below the health bar: the weapon silhouettes with their reload sweep. */
+static void draw_hud_weapons(const bool levelup)
+{
     if (g_weapon_sheet && !levelup) {
         const NtWeaponData *slots[2] = { nt_game_current_weapon(&g_game), nt_game_secondary_weapon(&g_game) };
         const uint16_t reloads[2] = { g_game.reload_frames, g_game.secondary_reload_frames };
@@ -630,7 +572,11 @@ static void render_hud_local(unsigned fps)
             }
         }
     }
-    /* 3. Top-right corner: Acquired mutations (larger) + acquired Ultra icon! */
+}
+
+/* Top-right corner: the mutations and the ultra. */
+static void draw_hud_mutations(const float mut_top)
+{
     if (g_mutation_sheet && nt_mutation_atlas.skill_icon_hud_count > 1u) {
         unsigned mi;
         const float icon_sc = 1.35f;
@@ -688,7 +634,11 @@ static void render_hud_local(unsigned fps)
             }
         }
     }
-    /* 4. Bottom-center: Larger 5 ammo icons + counts in game font (fntM1) */
+}
+
+/* Bottom centre: the five kinds of ammo. */
+static void draw_hud_ammo(const NtWeaponData *weapon)
+{
     {
         const NtAreaAtlas *atlas = g_sheet_area >= 0 ? nt_area_atlas_find(g_sheet_area) : NULL;
         const unsigned types[5] = {1u, 2u, 3u, 4u, 5u};
@@ -750,6 +700,100 @@ static void render_hud_local(unsigned fps)
             }
         }
     }
+}
+
+static void render_hud_local(unsigned fps)
+{
+    static char buffer[1024];
+    C2D_Text text;
+    const NtAreaParams *params = current_area_params();
+    const NtWeaponData *weapon = nt_game_current_weapon(&g_game);
+    const NtEntity *player = nt_game_player(&g_game);
+    if (unlock_screen_active()) {
+        render_unlock_bottom();
+        return;
+    }
+    if (g_start_mode_confirmed && (g_epilogue_loading || g_game.win_state == NT_WIN_DONE)) {
+        C2D_TargetClear(g_bottom, C2D_Color32(0, 0, 0, 255));
+        C2D_SceneBegin(g_bottom);
+        return;
+    }
+    if (g_game.win_state >= NT_WIN_CREDITS && g_game.win_state <= NT_WIN_EPILOGUE_LOAD &&
+        g_start_mode_confirmed) {
+        render_credits_bottom();
+        return;
+    }
+    /* LevCont/Draw_64.gml keeps the HUD, without the weapons, over the level-up screen. */
+    const bool levelup = g_game.mutation_screen_active || g_game.crown_screen_active;
+    if (!levelup) {
+    if (death_screen()) {
+        render_death_bottom();
+        return;
+    }
+    if (g_paused && g_start_mode_confirmed && !g_gallery_mode && !g_char_select_mode) {
+        render_pause_bottom();
+        return;
+    }
+    if (g_rk.phase != RK_OFF && title_menu_active() && !g_title_settings) {
+        render_rank_bottom();
+        return;
+    }
+    if (g_coop_menu != COOP_OFF && title_menu_active() && !g_title_settings) {
+        C2D_TargetClear(g_bottom, C2D_Color32(0, 0, 0, 255));
+        C2D_SceneBegin(g_bottom);
+        render_coop_bottom();
+        return;
+    }
+    if (g_mode_menu && title_menu_active() && !g_title_settings) {
+        C2D_TargetClear(g_bottom, C2D_Color32(0, 0, 0, 255));
+        C2D_SceneBegin(g_bottom);
+        render_mode_bottom();
+        return;
+    }
+    if (g_update_open) {
+        render_update_bottom();
+        return;
+    }
+    if (g_stats_open && title_menu_active()) {
+        if (g_achievements_open) render_achievements_bottom();
+        else render_stats_bottom();
+        return;
+    }
+    if (g_title_credits || (title_menu_active() && !g_title_settings)) {
+        render_title_bottom();
+        return;
+    }
+    if (title_menu_active()) {
+        render_pause_bottom();
+        return;
+    }
+    if (render_language_bottom()) return;
+    if (g_char_select_mode) {
+        render_char_select_bottom();
+        return;
+    }
+    if (render_gallery_bottom(&text)) return;
+    if (render_debug_map_bottom(&text, params)) return;
+    }
+    (void)fps; (void)params; (void)buffer; (void)player; (void)text;
+    C2D_TargetClear(g_bottom, levelup ? C2D_Color32(0, 0, 0, 255) : C2D_Color32(18, 27, 38, 255));
+    C2D_SceneBegin(g_bottom);
+    if (levelup) draw_spiral(&g_levelup_spiral, current_area_id(), 160.0f, 120.0f, false);
+    else draw_side_art();
+    /* 1. Top-left corner: Larger HP bar (text centered in fntM1) + Larger Rad Flask right next to it! */
+    draw_hud_health();
+    const bool duo = g_game.active_player_count > 1u;
+    const float mut_top = duo ? 30.0f : 6.0f; /* co-op: the other player's health sits above the mutations */
+    if (duo) {
+        const NtAreaAtlas *atlas = g_sheet_area >= 0 ? nt_area_atlas_find(g_sheet_area) : NULL;
+        draw_other_health(atlas, g_sheet ? C2D_SpriteSheetCount(g_sheet) : 0u, 314.0f - 88.0f * 1.2f, 7.0f, 1.2f);
+    }
+    /* 2. Directly below HP bar: GML 1:1 Weapon silhouettes + reload sweep inside silhouette! */
+    draw_hud_weapons(levelup);
+    /* 3. Top-right corner: Acquired mutations (larger) + acquired Ultra icon! */
+    draw_hud_mutations(mut_top);
+    /* 4. Bottom-center: Larger 5 ammo icons + counts in game font (fntM1) */
+    draw_hud_ammo(weapon);
     if (nt_game_player_is_ghost(&g_game, coop_seat())) /* down: the health bar becomes the revive clock */
         draw_faint_bar(6.0f, 8.0f, 88.0f * 1.65f, 14.0f * 1.65f, coop_seat());
     if (levelup) render_mutation_select_bottom();
@@ -784,6 +828,7 @@ static void update_audio(u64 elapsed)
             g_game.game_over ? NT_MUSIC_SCENE_GAMEOVER : NT_MUSIC_SCENE_GAME;
     input.area = (int16_t)current_area_id();
     input.rogue = g_game.player_race_id == NT_RACE_ROGUE ? 1u : 0u;
+    input.proto = g_game.proto_theme;
     input.ducked = (g_paused || (g_coop_link && g_coop.peer_paused) || g_loading_frames || g_game.mutation_screen_active) ? 1u : 0u;
     for (i = 0u; i < NT_GAME_BOSS_CAPACITY; ++i) {
         const NtGameBoss *b = &g_game.boss_storage[i];

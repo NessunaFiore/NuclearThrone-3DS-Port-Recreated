@@ -7,6 +7,7 @@
 #include "nt_fingerprint.h"
 #include "nt_gameplay.h"
 #include "nt_boss_data.h"
+#include "nt_character_data.h"
 #include "nt_coop.h"
 #include "nt_input_record.h"
 #include "nt_replay_selftest.h"
@@ -169,6 +170,14 @@ static void test_damage_goes_to_the_player_the_threat_picked(void)
     g_game.ai_ref_valid = 0u;
 }
 
+/* Explosions only hurt while their mask exists, on ticks 3 and 4. */
+static void step_blast(void)
+{
+    const NtGameInput idle = idle_input();
+    unsigned i;
+    for (i = 0u; i < 6u; ++i) nt_game_step2(&g_game, idle, idle);
+}
+
 static void test_an_explosion_hurts_every_player_in_range(void)
 {
     NtEntity *p0, *p1;
@@ -180,10 +189,12 @@ static void test_an_explosion_hurts_every_player_in_range(void)
     p1->x = p0->x + 300.0f; /* far apart: a blast on the partner leaves player 0 alone */
     hp0 = p0->hp; hp1 = p1->hp;
     nt_game_spawn_explosion_typed(&g_game, p1->x, p1->y, NT_EXPLO_NORMAL);
+    step_blast();
     assert(p1->hp < hp1 && p0->hp == hp0);
     p1->hp = hp1; g_game.partner.player_invulnerability_ticks = 0u;
     p1->x = p0->x + 16.0f; /* together: one blast hurts both */
     nt_game_spawn_explosion_typed(&g_game, p0->x + 8.0f, p0->y, NT_EXPLO_NORMAL);
+    step_blast();
     assert(p0->hp < hp0 && p1->hp < hp1);
     assert(g_game.player_race_id == 1u && g_game.partner_in_turn == 0u);
 }
@@ -525,7 +536,7 @@ static void test_a_blast_hurts_the_guest(void)
     g_game.partner.player_invulnerability_ticks = 0u;
     before = mate->hp;
     nt_game_spawn_explosion_typed(&g_game, mate->x, mate->y, NT_EXPLO_NORMAL);
-    for (i = 0u; i < 3u; ++i) nt_game_step2(&g_game, idle, idle);
+    for (i = 0u; i < 6u; ++i) nt_game_step2(&g_game, idle, idle);
     assert(nt_game_player_n(&g_game, 1u)->hp < before);
 }
 
@@ -645,8 +656,110 @@ static void test_packets_from_before_a_resync_are_dropped(void)
     assert(nt_coop_receive(&guest, packet, n));
 }
 
+/* Both down with the guest playing Melting: its button blows up both bodies, and only its button. */
+static void test_a_guest_melting_blows_up_both_bodies(void)
+{
+    NtGameInput use = idle_input();
+    unsigned i;
+    start(0x5C11u, 4u, true);
+    assert(g_game.partner.player_race_id == 4u);
+    g_game.debug_run_godmode = 0u;
+    nt_entity_get(&g_game.entities, g_game.player)->hp = 0;
+    nt_entity_get(&g_game.entities, g_game.partner.player)->hp = 0;
+    for (i = 0u; i < 60u; ++i) nt_game_step2(&g_game, idle_input(), idle_input());
+    assert(g_game.team_down);
+    (void)nt_game_spawn_enemy(&g_game, "Bandit", 40.0f, 40.0f, 5u);
+    use.ability_pressed = true;
+    nt_game_step2(&g_game, use, idle_input());
+    assert(!g_game.melt_last); /* the host is not Melting */
+    nt_game_step2(&g_game, idle_input(), use);
+    assert(g_game.melt_last == 255u && g_game.melt_show > 0u); /* one press, everything at once */
+    { /* a splat under each body */
+        unsigned k, splats = 0u;
+        for (k = 0u; k < 24u; ++k) splats += g_game.floor_marks[k].kind == NT_GAME_DRAW_MELT_SPLAT;
+        assert(splats == 2u);
+    }
+}
+
+static void test_headless_chicken_partner_keeps_playing(void)
+{
+    NtGameInput walk = idle_input();
+    NtEntity *host, *partner;
+    float x;
+    unsigned i;
+    start(0xC41Cu, 9u, true); /* the partner is Chicken */
+    g_game.debug_run_godmode = 0u;
+    host = nt_entity_get(&g_game.entities, g_game.player);
+    partner = nt_entity_get(&g_game.entities, g_game.partner.player);
+    partner->hp = 0;
+    g_game.partner.state.headless = 1u;
+    g_game.partner.state.bleed_ticks = 1u;
+    walk.move_x = -1.0f;
+    x = partner->x;
+    for (i = 0u; i < 20u; ++i) nt_game_step2(&g_game, idle_input(), walk);
+    assert(partner->x < x); /* it runs around */
+    assert(g_game.partner.state.bleed_ticks > 10u); /* and bleeds */
+    assert(!nt_game_player_is_ghost(&g_game, 1u));
+    host->hp = 0; /* the host falls: the headless partner keeps the run alive */
+    nt_game_step2(&g_game, idle_input(), idle_input());
+    assert(!g_game.team_down && !g_game.game_over);
+}
+
+/* Whoever steps into the exit takes the other player along, even a fallen one. */
+static void test_the_portal_takes_both_players(void)
+{
+    unsigned c, t;
+    for (c = 0u; c < 3u; ++c) {
+        NtEntity *host, *mate;
+        start(77u + c, 2u, true);
+        host = nt_entity_get(&g_game.entities, g_game.player);
+        mate = nt_entity_get(&g_game.entities, g_game.partner.player);
+        host->x = 500.0f; host->y = 500.0f;
+        mate->x = 900.0f; mate->y = 900.0f;
+        g_game.portal_active = true;
+        g_game.portal_open_done = 1u;
+        g_game.portal_x = c ? 900.0f : 500.0f;
+        g_game.portal_y = c ? 900.0f : 500.0f;
+        if (c == 2u) host->hp = 0; /* only the guest is standing */
+        for (t = 0u; t < 100u && !g_game.portal_transition_ready; ++t) {
+            nt_game_step2(&g_game, idle_input(), idle_input());
+            if (t == 5u) {
+                assert(g_game.portal_entering);
+                assert(fabsf(host->x - g_game.portal_x) < 1.0f && fabsf(mate->x - g_game.portal_x) < 1.0f);
+            }
+        }
+        assert(g_game.portal_transition_ready);
+    }
+}
+
+/* Rogue's Portal Strike opens on the crosshair of whoever plays Rogue, as it arrives through the link. */
+static void test_the_strike_opens_on_rogues_own_crosshair(void)
+{
+    unsigned guest;
+    for (guest = 0u; guest < 2u; ++guest) {
+        NtGameInput rogue = idle_input(), other = idle_input();
+        const NtEntity *body;
+        start(0x5177u, guest ? NT_RACE_ROGUE : 4u, true);
+        if (!guest) nt_game_set_character(&g_game, NT_RACE_ROGUE);
+        rogue.aim_degrees = 90.0f; rogue.aim_distance = 120u;
+        rogue.ability_pressed = rogue.ability_held = true;
+        other.aim_degrees = 0.0f; other.aim_distance = 30u; /* must not matter */
+        rogue = nt_input_quantize(rogue);
+        other = nt_input_quantize(other);
+        nt_game_step2(&g_game, guest ? other : rogue, guest ? rogue : other);
+        body = nt_game_player_n(&g_game, guest);
+        assert(body && g_game.strikes[0].active && !g_game.strikes[1].active);
+        assert(fabsf(g_game.strikes[0].x - body->x) < 0.5f);
+        assert(fabsf(body->y - g_game.strikes[0].y - 120.0f) < 0.5f);
+    }
+}
+
 int main(void)
 {
+    test_the_strike_opens_on_rogues_own_crosshair();
+    test_the_portal_takes_both_players();
+    test_headless_chicken_partner_keeps_playing();
+    test_a_guest_melting_blows_up_both_bodies();
     test_a_resync_rebuilds_the_same_run_on_both();
     test_packets_from_before_a_resync_are_dropped();
     test_the_guest_screen_changes_nothing();

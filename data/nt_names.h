@@ -8,5 +8,7 @@ const char *nt_weapon_name(unsigned id, unsigned language);
 const char *nt_mutation_text(unsigned id, unsigned language, int description);
 const char *nt_ultra_text(unsigned race, unsigned number, unsigned language, int description);
 const char *nt_crown_text(unsigned id, unsigned language, int description);
+/* Throne Butt's card says what it does for each mutant. Language 0..5 (en included); NULL for an unknown race. */
+const char *nt_throne_butt_text(unsigned race, unsigned language);
 
 #endif

@@ -7,7 +7,7 @@
 
 /* Hito 12, stage B: the scripted run that the console replays twice and compares with the PC. */
 #define NT_REPLAY_SELFTEST_TICKS 150u
-#define NT_REPLAY_SELFTEST_HOST_HASH 0x2DDBE9C8u /* the same run on the host, -O1 and -O2 */
+#define NT_REPLAY_SELFTEST_HOST_HASH 0x24027E5Bu /* the same run on the host, -O1 and -O2 */
 
 /* The input of one tick of the script (movement circle, spinning aim, a shot every other second). */
 NtGameInput nt_replay_script_input(uint32_t tick);

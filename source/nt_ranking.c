@@ -77,6 +77,15 @@ size_t nt_rank_save_encode(const NtRankSave *save, uint8_t *out, size_t size)
     put32(out + o, save->pending.kills); o += 4u;
     memcpy(out + o, save->pending.period, NT_RANK_PERIOD_MAX); o += NT_RANK_PERIOD_MAX;
     put32(out + 72u, fnv(out, 72u));
+    /* Extras live past the original record, with their own hash: older saves have zeros here. */
+    if (save->pending.has_extra) {
+        out[76] = (uint8_t)save->pending.weps[0]; out[77] = (uint8_t)(save->pending.weps[0] >> 8);
+        out[78] = (uint8_t)save->pending.weps[1]; out[79] = (uint8_t)(save->pending.weps[1] >> 8);
+        put32(out + 80u, save->pending.muts);
+        out[84] = save->pending.ultra; out[85] = save->pending.crown;
+        put32(out + 86u, save->pending.seconds);
+        put32(out + 92u, fnv(out, 92u));
+    }
     return NT_RANK_SAVE_BYTES;
 }
 
@@ -107,6 +116,14 @@ bool nt_rank_save_decode(NtRankSave *save, const uint8_t *data, size_t size)
     t.pending.loops = (uint16_t)(data[o] | (data[o + 1u] << 8)); o += 2u;
     t.pending.kills = get32(data + o); o += 4u;
     memcpy(t.pending.period, data + o, NT_RANK_PERIOD_MAX);
+    if (get32(data + 92u) == fnv(data, 92u)) {
+        t.pending.has_extra = true;
+        t.pending.weps[0] = (uint16_t)(data[76] | (data[77] << 8));
+        t.pending.weps[1] = (uint16_t)(data[78] | (data[79] << 8));
+        t.pending.muts = get32(data + 80u);
+        t.pending.ultra = data[84]; t.pending.crown = data[85];
+        t.pending.seconds = get32(data + 86u);
+    }
     if (t.uid[0]) {
         size_t i;
         for (i = 0u; i < NT_RANK_UID_LEN; ++i)
@@ -253,13 +270,66 @@ bool nt_rank_parse_board(const char *json, NtRankBoard *board)
     return true;
 }
 
-size_t nt_rank_build_submit(char *out, size_t size, const NtRankSave *save, const char *name, const NtRankResult *run)
+typedef struct Writer { char *out; size_t size, len; bool ok; } Writer;
+
+static void add(Writer *w, const char *s)
 {
+    const size_t n = strlen(s);
+    if (!w->ok || w->len + n >= w->size) { w->ok = false; return; }
+    memcpy(w->out + w->len, s, n + 1u);
+    w->len += n;
+}
+
+/* Upper case letters, digits, space, '.' and '-', at most 24: nothing that needs JSON or Discord escaping. */
+static bool clean_label(const char *s, char out[25])
+{
+    size_t n = 0u;
+    for (; s && *s && n < 24u; ++s) {
+        char c = *s;
+        if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
+        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '.' || c == '-') out[n++] = c;
+    }
+    out[n] = 0;
+    return n > 0u;
+}
+
+static void add_list(Writer *w, const char *key, const char *const *items, unsigned count)
+{
+    char text[25];
+    unsigned i, written = 0u;
+    for (i = 0u; i < count; ++i) {
+        if (!clean_label(items[i], text)) continue;
+        if (!written++) { add(w, ",\""); add(w, key); add(w, "\":[\""); }
+        else add(w, ",\"");
+        add(w, text);
+        add(w, "\"");
+    }
+    if (written) add(w, "]");
+}
+
+size_t nt_rank_build_submit(char *out, size_t size, const NtRankSave *save, const char *name,
+    const NtRankResult *run, const NtRankLabels *labels)
+{
+    Writer w;
+    char text[25], num[24];
     const int n = snprintf(out, size,
         "{\"kind\":\"%s\",\"period\":\"%s\",\"uid\":\"%s\",\"name\":\"%s\",\"race\":%u,\"skin\":%u,"
-        "\"area\":%u,\"subarea\":%u,\"loops\":%u,\"kills\":%u}",
+        "\"area\":%u,\"subarea\":%u,\"loops\":%u,\"kills\":%u",
         run->kind == NT_RANK_DAILY ? "daily" : "weekly", run->period, save->uid, name,
         (unsigned)run->race, (unsigned)run->skin, (unsigned)run->area, (unsigned)run->subarea,
         (unsigned)run->loops, (unsigned)run->kills);
-    return n > 0 && (size_t)n < size ? (size_t)n : 0u;
+    if (n <= 0 || (size_t)n >= size) return 0u;
+    w.out = out; w.size = size; w.len = (size_t)n; w.ok = true;
+    if (labels) {
+        add_list(&w, "weps", labels->weps, 2u);
+        add_list(&w, "muts", labels->muts,
+            labels->mut_count < NT_RANK_MUT_LABELS ? labels->mut_count : NT_RANK_MUT_LABELS);
+        if (clean_label(labels->crown, text)) { add(&w, ",\"crown\":\""); add(&w, text); add(&w, "\""); }
+    }
+    if (run->has_extra) {
+        snprintf(num, sizeof(num), ",\"time\":%u", (unsigned)run->seconds);
+        add(&w, num);
+    }
+    add(&w, "}");
+    return w.ok ? w.len : 0u;
 }

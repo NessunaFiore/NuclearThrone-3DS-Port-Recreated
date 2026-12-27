@@ -122,7 +122,8 @@ int nt_game_next_boss_intro(const NtGame *game, uint32_t *seen)
         }
         if (!boss->active || boss->dead || boss->sleeping) continue;
         if (boss->boss_id == NT_BOSS_NOTHING && !game->throne_active) continue;
-        if ((boss->boss_id == NT_BOSS_LIL_HUNTER || boss->boss_id == NT_BOSS_HYPER_CRYSTAL) &&
+        if ((boss->boss_id == NT_BOSS_LIL_HUNTER || boss->boss_id == NT_BOSS_HYPER_CRYSTAL ||
+             boss->boss_id == NT_BOSS_FROG_QUEEN || boss->boss_id == NT_BOSS_TECHNOMANCER) &&
             !boss->intro_done) continue;
         if (boss->boss_id == NT_BOSS_BANDIT && (!boss->intro_done || boss->loops)) continue;
         if (boss->boss_id == NT_BOSS_NOTHING2 && boss->loops != 1u) continue;
@@ -212,6 +213,9 @@ uint16_t nt_game_enemy_fire_sound(const char *name)
     return NT_SND_NONE;
 }
 
+static bool boss_point_in_hitbox(const NtGameBoss *b, float px, float py, float pad);
+static bool blocked(const NtGame *game, float x, float y);
+
 static uint16_t boss_fire_sound(uint8_t boss_id)
 {
     switch (boss_id) {
@@ -280,6 +284,8 @@ static void emit_ability_sfx(NtGame *game, NtGameInput input, uint32_t uses_befo
     if (!ps->active) return;
     if (ps->race_id == NT_RACE_EYES && ps->telekinesis_active)
         loop = tb ? NT_SND_sndEyesLoopUpg : NT_SND_sndEyesLoop;
+    if (ps->race_id == NT_RACE_FISH && tb && ps->roll_ticks > 0u) loop = NT_SND_sndFishTB;
+    if (ps->race_id == NT_RACE_ROGUE && ps->ability_state == NT_ABILITY_ACTIVE) loop = NT_SND_sndPortalStrikeLoop;
     if (ps->race_id == NT_RACE_HORROR) {
         if (input.ability_pressed)
             once = game->rad > 0u ? NT_SND_sndHorrorBeam : NT_SND_sndHorrorEmpty;
@@ -295,7 +301,6 @@ static void emit_ability_sfx(NtGame *game, NtGameInput input, uint32_t uses_befo
         case NT_RACE_ROBOT: once = tb ? NT_SND_sndRobotEatUpg : NT_SND_sndRobotEat; break;
         case NT_RACE_CHICKEN: once = NT_SND_sndChickenThrow; break;
         case NT_RACE_REBEL: once = tb ? NT_SND_sndSpawnSuperAlly : NT_SND_NONE; break;
-        case NT_RACE_ROGUE: once = NT_SND_sndRogueAim; break;
         default: break;
         }
     }
@@ -368,6 +373,9 @@ static bool hazard_hurt(NtGame *game, float x, float y, float radius, float dama
 #define NT_HAZARD_BOILING_VEINS 1u /* immune at 4 HP or less */
 #define NT_HAZARD_FROG 2u          /* Frog breathes toxic gas */
 static void ai_ref_at(NtGame *game, float x, float y);
+static const NtEntity *ai_player(const NtGame *game);
+static bool corpse_is_big(const char *name);
+static void melting_explode(NtGame *game, float x, float y, bool big);
 static void start_burst(NtGame *game, const NtWeaponData *weapon);
 static bool projectile_wall_at(const NtGame *game, float x, float y,
     const float extent[4]);
@@ -383,6 +391,21 @@ static void spawn_beam(NtGame *game, float x, float y, float angle, bool hostile
 static void spawn_blast(NtGame *game, float x, float y, NtExplosionKind kind, bool hurts_player);
 static void update_blasts(NtGame *game);
 static void spawn_fire_casing(NtGame *game, const NtWeaponData *weapon, const NtEntity *player);
+
+static float rng_range(NtRng *rng, float low, float high);
+
+#define NT_FLAME_FRAMES 7.0f /* sprTrapFire */
+
+/* Flame/Create_0.gml: image_speed 0.3..0.5, and it ends with its animation. */
+static uint16_t flame_life(NtGame *game)
+{
+    return (uint16_t)ceilf(NT_FLAME_FRAMES / rng_range(&game->rng, 0.3f, 0.5f));
+}
+
+static bool projectile_is_flame(const NtGameProjectile *p)
+{
+    return !p->hostile && p->special_kind == NT_SHOT_FLAME;
+}
 
 static bool is_mimic_name(const char *name)
 {
@@ -438,6 +461,84 @@ static unsigned enemy_size(const char *name)
     return 1u;
 }
 
+/* A corpse's GML size: maggots and mimics are 0. */
+static unsigned corpse_size(const char *name)
+{
+    if (name && (strcmp(name, "Maggot") == 0 || strcmp(name, "FiredMaggot") == 0 ||
+        strcmp(name, "RadMaggot") == 0 || strstr(name, "Mimic"))) return 0u;
+    return enemy_size(name);
+}
+
+static bool enemy_line_blocked(const NtGame *game, float x0, float y0, float x1, float y1);
+
+/* `size` of each boss (Create_0.gml). */
+static unsigned boss_size(uint8_t boss_id)
+{
+    switch (boss_id) {
+    case NT_BOSS_LIL_HUNTER: return 1u;
+    case NT_BOSS_HYPER_CRYSTAL: return 4u;
+    case NT_BOSS_NOTHING2: case NT_BOSS_LAST: return 6u;
+    case NT_BOSS_VAN: return 7u;
+    case NT_BOSS_NOTHING: return 8u;
+    default: return 3u;
+    }
+}
+
+/* A boss that counts as an `enemy` right now: not a body, not asleep, not in the air, and the Throne only
+   once it has got up (before that it is NothingInactive). */
+static bool boss_is_foe(const NtGame *game, size_t slot)
+{
+    const NtGameBoss *b = &game->boss_storage[slot];
+    return game->boss_used[slot] && b->active && !b->dead && !b->sleeping && b->z >= -8.0f &&
+        !(b->boss_id == NT_BOSS_NOTHING && b->phase != 3u);
+}
+
+/* Moves a boss by hand unless there is a wall; the Throne does not budge. */
+static void boss_shift(const NtGame *game, NtGameBoss *b, float dx, float dy)
+{
+    if (b->boss_id == NT_BOSS_NOTHING) return;
+    if (!blocked(game, b->x + dx, b->y)) b->x += dx;
+    if (!blocked(game, b->x, b->y + dy)) b->y += dy;
+}
+
+/* Tangle/Collision_enemy.gml: caught in an open snare. */
+static bool boss_snared(const NtGame *game, const NtGameBoss *b)
+{
+    size_t i;
+    for (i = 0u; i < NT_GAME_SNARE_CAPACITY; ++i)
+        if (game->snares[i].active && game->snares[i].bloomed &&
+            boss_point_in_hitbox(b, game->snares[i].x, game->snares[i].y, 16.0f)) return true;
+    return false;
+}
+
+/* The nearest live enemy or boss closer than radius; `sight` also asks for a clear line. */
+static bool nearest_foe(const NtGame *game, float x, float y, float radius, bool sight, float *fx, float *fy)
+{
+    float best = radius * radius;
+    bool found = false;
+    size_t i;
+    for (i = 0u; i < NT_GAME_ENEMY_CAPACITY; ++i) {
+        const NtGameEnemy *en = &game->enemy_storage[i];
+        const NtEntity *te;
+        float d2;
+        if (!game->enemy_used[i] || !en->active || en->dead || en->is_prop) continue;
+        te = nt_entity_get_const(&game->entities, en->entity);
+        if (!te || te->state != NT_ENTITY_ALIVE) continue;
+        d2 = (te->x - x) * (te->x - x) + (te->y - y) * (te->y - y);
+        if (d2 >= best || (sight && enemy_line_blocked(game, x, y, te->x, te->y))) continue;
+        best = d2; *fx = te->x; *fy = te->y; found = true;
+    }
+    for (i = 0u; i < NT_GAME_BOSS_CAPACITY; ++i) {
+        const NtGameBoss *b = &game->boss_storage[i];
+        float d2;
+        if (!boss_is_foe(game, i)) continue;
+        d2 = (b->x - x) * (b->x - x) + (b->y - y) * (b->y - y);
+        if (d2 >= best || (sight && enemy_line_blocked(game, x, y, b->x, b->y))) continue;
+        best = d2; *fx = b->x; *fy = b->y; found = true;
+    }
+    return found;
+}
+
 bool nt_game_take_freeze_tick(NtGame *game, unsigned tick_ms)
 {
     if (!game || !tick_ms || game->freeze_ms < tick_ms) return false;
@@ -451,14 +552,14 @@ static void grant_ammo_amount(NtGame *game, uint8_t ammo_type, uint16_t amount);
 static void spawn_heal_fx(NtGame *game)
 {
     const NtEntity *pl = nt_entity_get_const(&game->entities, game->player);
-    if (pl) spawn_weapon_fx(game, 60u, pl->x, pl->y, 0.0f, -2.0f, 0.0f, 18u);
+    if (pl) spawn_weapon_fx(game, NT_FX_HEAL, pl->x, pl->y, 0.0f, -2.0f, 0.0f, 18u);
 }
 
 /* LaserCharge: static random(4) frame, moves along motion_add until alarm[0]. */
 static void spawn_laser_charge(NtGame *game, float x, float y, float dir_deg, float speed, uint16_t life)
 {
     const float a = dir_deg * NT_PI / 180.0f;
-    spawn_weapon_fx(game, 61u, x, y, cosf(a) * speed, -sinf(a) * speed,
+    spawn_weapon_fx(game, NT_FX_LASER_SPARK, x, y, cosf(a) * speed, -sinf(a) * speed,
         (float)nt_rng_bounded(&game->rng, 4u), life ? life : 1u);
 }
 
@@ -681,9 +782,10 @@ static void enemy_relocate_to_floor(const NtGame *game, NtEntity *entity)
     }
 }
 
-static bool spawn_enemy_projectile(NtGame *game, float x, float y,
+/* lead: pixels ahead of (x, y) where the shot appears (the muzzle of the enemy's weapon). */
+static bool spawn_enemy_projectile_at(NtGame *game, float x, float y,
     float angle_degrees, float speed, float damage, float knockback,
-    uint8_t projectile_kind)
+    uint8_t projectile_kind, float lead)
 {
     NtGameProjectile *p = NULL;
     NtHandle handle = nt_pool_alloc(&game->projectile_pool, (void **)&p);
@@ -693,13 +795,15 @@ static bool spawn_enemy_projectile(NtGame *game, float x, float y,
     /* Spawn projectile from weapon muzzle (8 px ahead along firing direction) when not a radial burst or TrapFire. */
     if (projectile_kind != 7u && projectile_kind != 18u && projectile_kind != 16u &&
         projectile_kind != 19u && projectile_kind != 22u && !projectile_wall_at(game,
-            x + cosf(angle_degrees * NT_PI / 180.0f) * 8.0f,
-            y - sinf(angle_degrees * NT_PI / 180.0f) * 8.0f, nt_bullet_mask_extents[0])) {
-        p->x = x + cosf(angle_degrees * NT_PI / 180.0f) * 8.0f;
-        p->y = y - sinf(angle_degrees * NT_PI / 180.0f) * 8.0f;
+            x + cosf(angle_degrees * NT_PI / 180.0f) * lead,
+            y - sinf(angle_degrees * NT_PI / 180.0f) * lead, nt_bullet_mask_extents[0])) {
+        p->x = x + cosf(angle_degrees * NT_PI / 180.0f) * lead;
+        p->y = y - sinf(angle_degrees * NT_PI / 180.0f) * lead;
     } else {
         p->x = x; p->y = y;
     }
+    /* Euphoria (scr_projectile_create.gml:30): every enemy shot is 20% slower. */
+    if (nt_game_has_mutation(game, NT_MUT_EUPHORIA)) speed *= 0.8f;
     p->vx = cosf(angle_degrees * NT_PI / 180.0f) * speed;
     p->vy = -sinf(angle_degrees * NT_PI / 180.0f) * speed;
     p->damage = damage; p->knockback = knockback;
@@ -723,6 +827,13 @@ static bool spawn_enemy_projectile(NtGame *game, float x, float y,
     return true;
 }
 
+static bool spawn_enemy_projectile(NtGame *game, float x, float y,
+    float angle_degrees, float speed, float damage, float knockback,
+    uint8_t projectile_kind)
+{
+    return spawn_enemy_projectile_at(game, x, y, angle_degrees, speed, damage, knockback, projectile_kind, 8.0f);
+}
+
 static bool queue_hostile_projectile(NtGame *game, float x, float y,
     float angle, float speed, float damage, uint8_t kind)
 {
@@ -731,8 +842,6 @@ static bool queue_hostile_projectile(NtGame *game, float x, float y,
         NT_GAME_PENDING_PROJECTILE_CAPACITY) return false;
     tail = (game->pending_hostile_projectile_head +
         game->pending_hostile_projectile_count) % NT_GAME_PENDING_PROJECTILE_CAPACITY;
-    /* Euphoria (scr_projectile_create.gml:30): hostile projectiles 20% slower! */
-    if (nt_game_has_mutation(game, NT_MUT_EUPHORIA)) speed *= 0.8f;
     game->pending_hostile_projectiles[tail] = (NtGamePendingProjectile){
         x, y, angle, speed, damage, kind, game->acting_source};
     ++game->pending_hostile_projectile_count;
@@ -770,8 +879,8 @@ static bool is_idpd_enemy(const char *name)
 
 static bool is_idpd_projectile(uint8_t hostile)
 {
-    return hostile == 9u || hostile == 10u || hostile == 11u ||
-        hostile == 18u || hostile == 19u || hostile == 23u;
+    return hostile == NT_FOE_SHOT_IDPD_BULLET || hostile == NT_FOE_SHOT_POPO_SLUG || hostile == NT_FOE_SHOT_POPO_PLASMA ||
+        hostile == NT_FOE_SHOT_POPO_SLASH || hostile == NT_FOE_SHOT_POPO_GRENADE || hostile == NT_FOE_SHOT_POPO_ROCKET;
 }
 
 static void spawn_player_fx(NtGame *game, NtPlayerFxKind kind, bool follow_player,
@@ -826,6 +935,8 @@ static void clear_walls_radius(NtGame *game, float x, float y, float radius, boo
 
 /* PortalClear (sprPortalClear 64x64, origin 32,32, bbox 0..63; half = 32 * image_xscale): Collision_Wall calls
    scrWallDestroy on every wall the box touches: tiles floor((x-half)/32) .. floor((x+half-1)/32) on each axis. */
+static void throne_portal_clear(NtGame *game, float x, float y, float half);
+
 static void clear_walls_box(NtGame *game, float x, float y, float half)
 {
     int tx, ty;
@@ -835,6 +946,7 @@ static void clear_walls_box(NtGame *game, float x, float y, float half)
     bool broke = false;
     if (!game || game->debug_map_active == 1u || !game->tiles || !game->map_width || !game->map_height) return;
     if (game->world_on_wall_destroy) game->world_on_wall_destroy(game->world_cb_user, x, y, half, false);
+    if (half >= 32.0f) throne_portal_clear(game, x, y, half);
     min_b = game->debug_map_active == 2u ? 2 : 1;
     max_bx = (int)game->map_width - min_b;
     max_by = (int)game->map_height - min_b;
@@ -989,24 +1101,66 @@ static void update_corpses(NtGame *game)
         if (!corpse->active) continue;
         speed = hypotf(corpse->vx, corpse->vy);
         if (speed > 0.0f) {
-            float nx = corpse->x + corpse->vx, ny = corpse->y + corpse->vy;
-            /* Adapted CorpseActive/Collision_Wall bounce against tile wall masks. */
-            if (blocked(game, nx, corpse->y)) corpse->vx = -corpse->vx;
-            else corpse->x = nx;
-            if (blocked(game, corpse->x, ny)) corpse->vy = -corpse->vy;
-            else corpse->y = ny;
-            /* Impact Wrists (CorpseActive/Collision_hitme.gml:4): flying corpses damage enemies! */
-            if (speed >= 3.0f && nt_game_has_mutation(game, NT_MUT_IMPACT_WRISTS)) {
+            /* Adapted CorpseActive/Collision_Wall bounce against tile wall masks; in half steps so a
+               fast corpse does not jump a wall. */
+            const unsigned parts = speed > 8.0f ? 2u : 1u;
+            const float share = 1.0f / (float)parts;
+            unsigned part;
+            for (part = 0u; part < parts; ++part) {
+                const float nx = corpse->x + corpse->vx * share;
+                if (blocked(game, nx, corpse->y)) corpse->vx = -corpse->vx;
+                else corpse->x = nx;
+                {
+                    const float ny = corpse->y + corpse->vy * share;
+                    if (blocked(game, corpse->x, ny)) corpse->vy = -corpse->vy;
+                    else corpse->y = ny;
+                }
+            }
+            /* CorpseActive/Collision_hitme.gml: any flying corpse hurts what it runs into (more with
+               Impact Wrists), if it is not much smaller than it, and loses half its speed. */
+            if (speed > 2.0f) {
+                const bool wrists = nt_game_has_mutation(game, NT_MUT_IMPACT_WRISTS);
+                const unsigned size = corpse_size(corpse->name);
                 size_t ei;
                 for (ei = 0; ei < NT_GAME_ENEMY_CAPACITY; ++ei) {
                     NtGameEnemy *en = &game->enemy_storage[ei];
                     NtEntity *te;
                     if (!game->enemy_used[ei] || !en->active || en->dead) continue;
                     te = nt_entity_get(&game->entities, en->entity);
-                    if (te && te->state == NT_ENTITY_ALIVE && hypotf(te->x - corpse->x, te->y - corpse->y) <= 14.0f) {
-                        (void)nt_game_damage_enemy(game, en->entity, 4.0f, 4.0f, atan2f(-corpse->vy, corpse->vx) * 180.0f / NT_PI);
-                        spawn_player_fx(game, NT_PFX_IMPACT_WRISTS, false, te->x, te->y, 5u);
+                    if (te && te->state == NT_ENTITY_ALIVE && !en->hurt_ticks && !en->is_prop &&
+                        size + 1u >= corpse_size(en->source ? en->source->name : NULL) &&
+                        hypotf(te->x - corpse->x, te->y - corpse->y) <= 14.0f) {
+                        const float damage = floorf(hypotf(te->vx, te->vy) * 0.2f + 0.5f) + (wrists ? 2.0f : 1.0f);
+                        const float push = hypotf(corpse->vx, corpse->vy) * 0.5f / 0.45f; /* see damage_enemy */
+                        if (wrists) {
+                            spawn_player_fx(game, NT_PFX_IMPACT_WRISTS, false, te->x, te->y, 5u);
+                            emit_sfx(game, NT_SND_sndImpWristHit, NT_SFX_HIT);
+                            if ((float)te->hp <= damage) emit_sfx(game, NT_SND_sndImpWristKill, NT_SFX_HIT);
+                        }
+                        (void)nt_game_damage_enemy(game, en->entity, damage, push,
+                            atan2f(-corpse->vy, corpse->vx) * 180.0f / NT_PI);
+                        corpse->vx *= 0.5f;
+                        corpse->vy *= 0.5f;
+                        break;
                     }
+                }
+                for (ei = ei < NT_GAME_ENEMY_CAPACITY ? NT_GAME_BOSS_CAPACITY : 0u; ei < NT_GAME_BOSS_CAPACITY; ++ei) {
+                    NtGameBoss *b = &game->boss_storage[ei];
+                    float damage;
+                    if (!boss_is_foe(game, ei) || b->hurt_ticks || size + 1u < boss_size(b->boss_id) ||
+                        !boss_point_in_hitbox(b, corpse->x, corpse->y, 6.0f)) continue;
+                    damage = floorf(hypotf(b->vx, b->vy) * 0.2f + 0.5f) + (wrists ? 2.0f : 1.0f);
+                    if (wrists) {
+                        spawn_player_fx(game, NT_PFX_IMPACT_WRISTS, false, b->x, b->y, 5u);
+                        emit_sfx(game, NT_SND_sndImpWristHit, NT_SFX_HIT);
+                        if ((float)b->hp <= damage) emit_sfx(game, NT_SND_sndImpWristKill, NT_SFX_HIT);
+                    }
+                    b->push_x += corpse->vx * 0.5f;
+                    b->push_y += corpse->vy * 0.5f;
+                    (void)nt_game_damage_boss(game, ei, damage);
+                    corpse->vx *= 0.5f;
+                    corpse->vy *= 0.5f;
+                    break;
                 }
             }
             speed = hypotf(corpse->vx, corpse->vy);
@@ -1028,10 +1182,7 @@ static void update_corpses(NtGame *game)
                 corpse->animation_done = 1u; /* objects/Corpse/Other_7.gml:1-3 */
             }
         }
-        if (!game->debug_map_active && corpse->animation_done &&
-            /* Horror Ultra B: Anomaly (GameCont/Step_0.gml:81): portal opens early when <= 3 enemies remain! */
-        (nt_game_logical_enemies(game) == 0u ||
-         (team_ultra(game, NT_RACE_HORROR, 2u) && nt_game_logical_enemies(game) <= 3u))) {
+        if (!game->debug_map_active && corpse->animation_done && nt_game_logical_enemies(game) == 0u) {
             /* Corpse/Other_7.gml arms alarm[0]=30 on the final corpse. */
             game->portal_candidate_x = corpse->x;
             game->portal_candidate_y = corpse->y;
@@ -1053,7 +1204,23 @@ static void spawn_ground_flames(NtGame *game, float x, float y, unsigned count)
         flame->x = x + rng_range(&game->rng, -16.0f, 16.0f);
         flame->y = y + rng_range(&game->rng, -16.0f, 16.0f);
         flame->life_frames = (uint16_t)(300.0f + rng_range(&game->rng, 0.0f, 120.0f));
-        flame->bullet_hit = 36u;
+        flame->bullet_hit = NT_FX_GROUND_FLAME;
+    }
+}
+
+#define BLUE_FLAME_OUT_TICKS 10u /* sprBlueFlameDisappear: 4 frames at 0.4 */
+
+/* BlueFlame/Create_0.gml: the IDPD's ground flame, just as harmless, within `spread` of the centre. */
+static void spawn_blue_flames(NtGame *game, float x, float y, unsigned count, float spread)
+{
+    unsigned i;
+    for (i = 0u; i < count; ++i) {
+        const unsigned slot = game->blue_flame_next++ % NT_GAME_BLUE_FLAME_CAPACITY;
+        game->blue_flame_next %= NT_GAME_BLUE_FLAME_CAPACITY;
+        game->blue_flames[slot].x = x + rng_range(&game->rng, -spread, spread);
+        game->blue_flames[slot].y = y + rng_range(&game->rng, -spread, spread);
+        game->blue_flames[slot].age = 0u;
+        game->blue_flames[slot].life = (uint16_t)(300u + nt_rng_bounded(&game->rng, 120u) + BLUE_FLAME_OUT_TICKS);
     }
 }
 
@@ -1103,7 +1270,7 @@ void nt_game_spawn_generator_flames(NtGame *game, float x, float y)
         flame->x = x + rng_range(&game->rng, -32.0f, 32.0f);
         flame->y = y + rng_range(&game->rng, -32.0f, 32.0f);
         flame->life_frames = (uint16_t)(300.0f + rng_range(&game->rng, 0.0f, 120.0f));
-        flame->bullet_hit = 36u;
+        flame->bullet_hit = NT_FX_GROUND_FLAME;
     }
 }
 
@@ -1128,17 +1295,45 @@ static uint16_t ai_ticks(NtGame *game, float base, float spread)
 }
 
 /* The rest of this unit, by domain. */
+#define WEAPON_STREAM 0x3EA90000u /* keeps weapon_rng apart from the level stream */
+
+/* Used before the file that defines them. */
+static bool boss_point_in_hitbox(const NtGameBoss *b, float px, float py, float pad);
+static void trigger_projectile_destroy_fx(NtGame *game, const NtGameProjectile *snap);
+static void plasma_end_sound(NtGame *game, const NtGameProjectile *p);
+static bool projectile_blocked(const NtGame *game, const NtGameProjectile *p, float x, float y, const float extent[4]);
+static bool projectile_hit_enemy(NtGame *game, NtGameProjectile *projectile);
+static void apply_player_ultra(NtGame *game, uint8_t ultra_num);
+
 #include "gameplay/enemy_ai.inc"
 #include "gameplay/enemy_attacks.inc"
 #include "gameplay/enemy_minds.inc"
 #include "gameplay/enemy_update.inc"
 #include "gameplay/enemy_death.inc"
 #include "gameplay/player.inc"
+#include "gameplay/shot.inc"
+#include "gameplay/explosions.inc"
+#include "gameplay/ammo_bullets.inc"
+#include "gameplay/ammo_bolts.inc"
+#include "gameplay/ammo_explosives.inc"
+#include "gameplay/ammo_energy.inc"
+#include "gameplay/ammo_melee.inc"
+#include "gameplay/ammo_enemy.inc"
+#include "gameplay/shot_flight.inc"
 #include "gameplay/projectiles.inc"
 #include "gameplay/population.inc"
+#include "gameplay/loot.inc"
 #include "gameplay/pickups.inc"
+#include "gameplay/portals.inc"
+#include "gameplay/level_arrival.inc"
+#include "gameplay/area_events.inc"
 #include "gameplay/progression.inc"
-#include "gameplay/weapons.inc"
+#include "gameplay/ultras.inc"
+#include "gameplay/autoaim.inc"
+#include "gameplay/decor.inc"
+#include "gameplay/weapon_fire.inc"
+#include "gameplay/crown_pet.inc"
+#include "gameplay/game_setup.inc"
 #include "gameplay/setup_bosses.inc"
 #include "gameplay/boss_common.inc"
 #include "gameplay/boss_bandit_bigdog.inc"

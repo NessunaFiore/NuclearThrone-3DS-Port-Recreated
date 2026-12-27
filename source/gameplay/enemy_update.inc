@@ -79,15 +79,21 @@ static void update_horror(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, co
         if (enemy->extra_raddrop >= n) {
             unsigned k;
             enemy->extra_raddrop = (uint16_t)(enemy->extra_raddrop - n);
-            for (k = 0u; k < n; ++k)
-                (void)spawn_enemy_projectile(game,
+            if (enemy->target_x <= 0.0f) { /* first shot of the burst: the sound of Horror's own beam */
+                emit_sfx(game, NT_SND_sndHorrorBeam, NT_SFX_PLAY);
+                emit_sfx(game, NT_SND_sndHorrorLoop, NT_SFX_PLAY);
+            }
+            for (k = 0u; k < n; ++k) /* Other_10: born around the body, not at a muzzle */
+                (void)spawn_enemy_projectile_at(game,
                     entity->x + rng_range(&game->rng, -2.0f - enemy->target_x, 2.0f + enemy->target_x),
                     entity->y + rng_range(&game->rng, -2.0f - enemy->target_x, 2.0f + enemy->target_x),
-                    enemy->gun_angle, 12.0f, 3.0f, 2.0f, 29u);
+                    enemy->gun_angle, 12.0f, 3.0f, 2.0f, 29u, 0.0f);
             enemy->target_x += 0.1f;
         }
         --enemy->ammo;
     } else {
+        if (enemy->target_x > 0.0f && game->sfx_ability_loop != NT_SND_sndHorrorLoop)
+            emit_sfx(game, NT_SND_sndHorrorLoop, NT_SFX_STOP);
         enemy->target_x = 0.0f;
     }
     speed = hypotf(entity->vx, entity->vy);
@@ -192,39 +198,9 @@ static void update_prop_enemy(NtGame *game, NtEntity *entity, NtGameEnemy *enemy
     return;
 }
 
-static void update_other_enemy(NtGame *game, NtEntity *entity, NtGameEnemy *enemy)
+static bool wake_ambusher(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, const char *name,
+    float distance, bool visible)
 {
-    game->acting_source = enemy->source ? enemy->source->name : NULL;
-    const char *name = enemy->source->name;
-    const NtEntity *player = nt_game_player(game);
-    NtEntity debug_target;
-    if (game->debug_map_active) {
-        memset(&debug_target, 0, sizeof(debug_target));
-        debug_target.x = game->debug_dummy_x;
-        debug_target.y = game->debug_dummy_y;
-        player = &debug_target;
-    }
-    float target_angle = player ? angle_to_player(entity, player) : enemy->wander_angle;
-    float distance = player ? hypotf(player->x - entity->x, player->y - entity->y) : HUGE_VALF;
-    bool visible = player && !enemy_line_blocked(game, entity->x, entity->y,
-        player->x, player->y);
-    float acceleration = 0.0f, maximum_speed = 3.0f, minimum_speed = 0.0f;
-    float speed;
-
-    if (visible && !enemy->is_prop && strcmp(name, "MaggotSpawn") != 0 &&
-        strcmp(name, "SnowMan") != 0 && !is_fake_corpse(enemy))
-        enemy->facing = player->x < entity->x ? -1 : 1;
-
-    if (strcmp(name, "HostileHorror") == 0) {
-        update_horror(game, entity, enemy, player, target_angle, distance, visible);
-        return;
-    }
-
-    if (enemy->is_prop) {
-        update_prop_enemy(game, entity, enemy, name, player, distance);
-        return;
-    }
-    /* MeleeFake (MeleeBandit) / JungleAssassinHide (JungleAssassin) ambush wake-up! */
     if ((strcmp(name, "MeleeBandit") == 0 || strcmp(name, "JungleAssassin") == 0) &&
         enemy->rage == 2u && !enemy->fire_ticks) {
         const bool wake = (entity->hp < enemy->max_hp) ||
@@ -243,10 +219,15 @@ static void update_other_enemy(NtGame *game, NtEntity *entity, NtGameEnemy *enem
             enemy->image_index += enemy->image_index < 1.0f ? 0.01f : 0.4f;
             if (enemy->image_index >= (strcmp(name, "JungleAssassin") == 0 ? 41.0f : 14.0f))
                 enemy->image_index = 0.0f;
-            return;
+            return true;
         }
     }
-    /* BecomeTurret (Turret) underground ambush & pop-up (objects/BecomeTurret/Step_0.gml:4-17). */
+    return false;
+}
+
+static bool update_buried_turret(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, const char *name,
+    const NtEntity *player, float distance, bool visible)
+{
     if (strcmp(name, "Turret") == 0) {
         if (enemy->rage == 2u) {
             if (!game->debug_map_active && nt_game_logical_enemies(game) < 10u) {
@@ -254,7 +235,7 @@ static void update_other_enemy(NtGame *game, NtEntity *entity, NtGameEnemy *enem
                 enemy->active = 0u;
                 enemy->dead = 0u;
                 (void)nt_entity_destroy(&game->entities, enemy->entity, game);
-                return;
+                return true;
             }
             if (enemy->alarm_ticks) --enemy->alarm_ticks;
             if ((game->debug_map_active && enemy->alarm_ticks == 0u) ||
@@ -281,16 +262,20 @@ static void update_other_enemy(NtGame *game, NtEntity *entity, NtGameEnemy *enem
                 }
             }
             entity->vx = entity->vy = 0.0f;
-            return;
+            return true;
         }
         if (enemy->rage == 1u) {
             /* Playing 11-frame sprTurretAppear animation before activating. */
             entity->vx = entity->vy = 0.0f;
             update_enemy_animation(enemy, entity);
-            return;
+            return true;
         }
     }
-    /* Grunt / EliteGrunt active combat roll (Grunt/Other_10.gml:21-30, EliteGrunt/Step_0.gml:31-42). */
+    return false;
+}
+
+static void roll_grunt(NtEntity *entity, NtGameEnemy *enemy, const char *name)
+{
     if (enemy->roll_ticks > 0u) {
         --enemy->roll_ticks;
         if (strcmp(name, "Grunt") == 0) {
@@ -304,6 +289,10 @@ static void update_other_enemy(NtGame *game, NtEntity *entity, NtGameEnemy *enem
         }
         if (enemy->roll_ticks == 0u) enemy->body_angle = 0.0f;
     }
+}
+
+static bool fly_raven(NtGame *game, NtEntity *entity, NtGameEnemy *enemy)
+{
     if (enemy->flight_phase > 0u && enemy->source && strcmp(enemy->source->name, "Raven") == 0) {
         /* RavenFly/Step_0.gml:4-26: Lift (z -= 3) -> Fly (6 px/tick) -> Land (z += 3). */
         if (enemy->flight_phase == 1u) {
@@ -338,22 +327,13 @@ static void update_other_enemy(NtGame *game, NtEntity *entity, NtGameEnemy *enem
             }
         }
         enemy->image_index += 0.4f;
-        return;
+        return true;
     }
-    if (enemy->hurt_ticks && enemy->rage && ai_is_guardian(name)) {
-        /* Guardian/Step_0.gml:7: a hit cancels the disappearance. */
-        enemy->rage = 0u;
-        enemy->fire_ticks = 0u;
-        enemy->alarm2_ticks = 0u;
-        enemy->melee_damage = enemy->source->melee_damage;
-    }
-    if (enemy->life_ticks && !--enemy->life_ticks) {
-        (void)nt_game_damage_enemy(game, enemy->entity, 999.0f, 0.0f, 0.0f); /* FastRat/Alarm_3.gml */
-        return;
-    }
-    /* hurt_ticks (nexthurt) and the melee cooldown count down once per tick, in enemy_update_core. */
-    if (enemy->anim_extra_ticks) --enemy->anim_extra_ticks;
-    if (enemy->alarm_ticks) --enemy->alarm_ticks;
+    return false;
+}
+
+static void charge_crystal_sparks(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, const char *name)
+{
     if (enemy->alarm2_ticks > 8u && (strcmp(name, "LaserCrystal") == 0 || strcmp(name, "InvLaserCrystal") == 0 ||
         strcmp(name, "LightningCrystal") == 0)) {
         /* LaserCrystal/Other_10.gml:10-21 while alarm[2] > 8: one spark converges from a 96 px box,
@@ -375,35 +355,11 @@ static void update_other_enemy(NtGame *game, NtEntity *entity, NtGameEnemy *enem
                 rng_range(&game->rng, 2.0f, 3.0f), (uint16_t)(2u + nt_rng_bounded(&game->rng, 4u)));
         }
     }
-    if (enemy->alarm2_ticks) --enemy->alarm2_ticks;
-    else if (is_mimic_name(name) && enemy->animation_state == NT_GAME_STATE_TELL) {
-        /* Mimic/Alarm_2.gml:1-2: return from spr*MimicTell to spr*MimicIdle (never chases!). */
-        enemy->fire_ticks = 0u;
-        enemy->animation_state = NT_GAME_STATE_IDLE;
-        enemy->image_index = 0.0f;
-    }
-    /* SuperFrog/Alarm_2.gml:1-2: EnemyBullet2 every 3 ticks while moving (walk_ticks > 0). */
-    if (strcmp(name, "SuperFrog") == 0 && !enemy->alarm2_ticks) {
-        (void)spawn_enemy_projectile(game, entity->x, entity->y,
-            rng_range(&game->rng, 0.0f, 360.0f), 2.0f, 2.0f, 2.0f, 4u);
-        enemy->alarm2_ticks = 3u;
-    }
-    if (is_mimic_name(name) && visible && distance < 48.0f &&
-        enemy->animation_state == NT_GAME_STATE_HURT) {
-        /* Mimic/Other_10.gml:5-7: snap jaws (spr_walk = sprMimicFire) when hurt & target < 48 px. */
-        enemy->animation_state = NT_GAME_STATE_WALK;
-        enemy->image_index = 0.0f;
-    }
-    if (enemy->fire_ticks && enemy->alarm2_ticks == 0u) {
-        NtEnemyAct act;
-        act.game = game;
-        act.entity = entity;
-        act.enemy = enemy;
-        act.name = name;
-        act.player = player;
-        act.target_angle = target_angle;
-        enemy_attack(&act);
-    }
+}
+
+static void track_sniper_aim(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, const char *name,
+    const NtEntity *player, float target_angle)
+{
     if (enemy->aiming && strcmp(name, "Sniper") == 0) {
         /* Sniper/Other_10.gml:8-10: tracks player while gonnafire==1 && alarm[2] > 5;
            locks aim for final 5 ticks, then fires and clears laser sight immediately. */
@@ -414,35 +370,19 @@ static void update_other_enemy(NtGame *game, NtEntity *entity, NtGameEnemy *enem
             for (shot = 0; shot < 3u; ++shot) {
                 const float offset = shot == 0u ? 4.0f : (shot == 1u ? -4.0f : 0.0f);
                 (void)spawn_enemy_projectile(game, entity->x, entity->y,
-                    enemy->gun_angle + offset, 16.0f, 3.0f, 4.0f, 5u);
+                    enemy->gun_angle + offset, 16.0f, 3.0f, 4.0f, NT_FOE_SHOT_BULLET4);
             }
             enemy->aiming = 0u;
             enemy->alarm_ticks = (uint16_t)rng_range(&game->rng, 40.0f, 45.0f);
         }
     }
-    if (!enemy->alarm_ticks && !strict_ai_alarm(game, entity, enemy, player,
-        visible, distance, target_angle)) {
-        NtEnemyThink mind;
-        mind.game = game;
-        mind.entity = entity;
-        mind.enemy = enemy;
-        mind.name = name;
-        mind.target_angle = target_angle;
-        mind.distance = distance;
-        mind.visible = visible;
-        enemy_think(&mind);
-    }
-    if ((strcmp(name, "JungleFly") == 0 || strcmp(name, "BigMaggot") == 0) &&
-        !enemy->hurt_ticks) {
-        /* These GML Other_10 events add motion every Step. */
-        const float acceleration = strcmp(name, "JungleFly") == 0 ? 1.0f : 0.5f;
-        entity->vx += cosf(enemy->wander_angle * NT_PI / 180.0f) * acceleration;
-        entity->vy -= sinf(enemy->wander_angle * NT_PI / 180.0f) * acceleration;
-    }
-    /* Inspector & EliteInspector telekinesis pull on player AND player projectiles! */
+}
+
+static void pull_with_telekinesis(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, const char *name)
+{
     if ((strcmp(name, "Inspector") == 0 || strcmp(name, "EliteInspector") == 0) && enemy->aiming) {
         size_t pi;
-        if (!game->debug_map_active) {
+        if (!game->debug_map_active && !game->team_down) {
             NtEntity *pl = nt_entity_get(&game->entities, game->player);
             const bool elite_pull = strcmp(name, "EliteInspector") == 0;
             const float pull = elite_pull ? 2.0f : 1.0f;
@@ -469,15 +409,11 @@ static void update_other_enemy(NtGame *game, NtEntity *entity, NtGameEnemy *enem
             }
         }
     }
-    if (is_mimic_name(name) && enemy->rage && visible) {
-        enemy->wander_angle = target_angle;
-        enemy->walk_ticks = 1u;
-    }
-    if (strcmp(name, "DogGuardian") == 0 && enemy->rage == 2u) {
-        /* DogGuardian/Other_10.gml:24: maintain leap speed=8 while airborne! */
-        entity->vx = cosf(enemy->wander_angle * NT_PI / 180.0f) * 8.0f;
-        entity->vy = -sinf(enemy->wander_angle * NT_PI / 180.0f) * 8.0f;
-    }
+}
+
+static void walk_enemy(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, const char *name,
+    const NtEntity *player, float acceleration)
+{
     if (!strict_ai_move(game, entity, enemy, player) && enemy->walk_ticks) {
         if (strcmp(name, "Bandit") == 0 || strcmp(name, "Sniper") == 0 ||
             is_mimic_name(name)) acceleration = 0.8f;
@@ -525,6 +461,11 @@ static void update_other_enemy(NtGame *game, NtEntity *entity, NtGameEnemy *enem
             --enemy->walk_ticks;
         }
     }
+}
+
+static bool drain_maggot_spawn(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, const char *name,
+    const NtEntity *player, float distance)
+{
     if (strcmp(name, "MaggotSpawn") == 0 && player && distance < 64.0f &&
         !enemy->hurt_ticks && enemy->animation_state != NT_GAME_STATE_TELL) {
         /* MaggotSpawn/Other_10.gml:8-14: hp -= 1, sprite_index = sprMSpawnChrg, image_index = 0. */
@@ -534,16 +475,15 @@ static void update_other_enemy(NtGame *game, NtEntity *entity, NtGameEnemy *enem
         if (entity->hp <= 0) {
             enemy->dead = 1u;
             (void)nt_entity_destroy(&game->entities, enemy->entity, game);
-            return;
+            return true;
         }
     }
-    enemy_speed_limits(enemy, name, &maximum_speed, &minimum_speed);
-    speed = sqrtf(entity->vx * entity->vx + entity->vy * entity->vy);
-    if (speed > maximum_speed && speed > 0.0f) {
-        entity->vx *= maximum_speed / speed; entity->vy *= maximum_speed / speed;
-    } else if (speed > 0.0f && speed < minimum_speed) {
-        entity->vx *= minimum_speed / speed; entity->vy *= minimum_speed / speed;
-    }
+    return false;
+}
+
+static bool move_enemy_with_walls(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, const char *name,
+    const NtEntity *player)
+{
     {
         const float nx = entity->x + entity->vx, ny = entity->y + entity->vy;
         bool hit_wall = false;
@@ -559,9 +499,136 @@ static void update_other_enemy(NtGame *game, NtEntity *entity, NtGameEnemy *enem
         if (hit_wall && strcmp(name, "ExploFreak") == 0 && player &&
             hypotf(player->x - entity->x, player->y - entity->y) < 96.0f) {
             (void)nt_game_damage_enemy(game, enemy->entity, 999.0f, 0.0f, 0.0f); /* Collision_Wall.gml */
-            return;
+            return true;
         }
     }
+    return false;
+}
+
+static void update_other_enemy(NtGame *game, NtEntity *entity, NtGameEnemy *enemy)
+{
+    game->acting_source = enemy->source ? enemy->source->name : NULL;
+    const char *name = enemy->source->name;
+    const NtEntity *player = ai_player(game);
+    NtEntity debug_target;
+    if (game->debug_map_active) {
+        memset(&debug_target, 0, sizeof(debug_target));
+        debug_target.x = game->debug_dummy_x;
+        debug_target.y = game->debug_dummy_y;
+        player = &debug_target;
+    }
+    float target_angle = player ? angle_to_player(entity, player) : enemy->wander_angle;
+    float distance = player ? hypotf(player->x - entity->x, player->y - entity->y) : HUGE_VALF;
+    bool visible = player && !enemy_line_blocked(game, entity->x, entity->y,
+        player->x, player->y);
+    float acceleration = 0.0f, maximum_speed = 3.0f, minimum_speed = 0.0f;
+    float speed;
+
+    if (visible && !enemy->is_prop && strcmp(name, "MaggotSpawn") != 0 &&
+        strcmp(name, "SnowMan") != 0 && !is_fake_corpse(enemy))
+        enemy->facing = player->x < entity->x ? -1 : 1;
+
+    if (strcmp(name, "HostileHorror") == 0) {
+        update_horror(game, entity, enemy, player, target_angle, distance, visible);
+        return;
+    }
+
+    if (enemy->is_prop) {
+        update_prop_enemy(game, entity, enemy, name, player, distance);
+        return;
+    }
+    /* MeleeFake (MeleeBandit) / JungleAssassinHide (JungleAssassin) ambush wake-up! */
+    if (wake_ambusher(game, entity, enemy, name, distance, visible)) return;
+    /* BecomeTurret (Turret) underground ambush & pop-up (objects/BecomeTurret/Step_0.gml:4-17). */
+    if (update_buried_turret(game, entity, enemy, name, player, distance, visible)) return;
+    /* Grunt / EliteGrunt active combat roll (Grunt/Other_10.gml:21-30, EliteGrunt/Step_0.gml:31-42). */
+    roll_grunt(entity, enemy, name);
+    if (fly_raven(game, entity, enemy)) return;
+    if (enemy->hurt_ticks && enemy->rage && ai_is_guardian(name)) {
+        /* Guardian/Step_0.gml:7: a hit cancels the disappearance. */
+        enemy->rage = 0u;
+        enemy->fire_ticks = 0u;
+        enemy->alarm2_ticks = 0u;
+        enemy->melee_damage = enemy->source->melee_damage;
+    }
+    if (enemy->life_ticks && !--enemy->life_ticks) {
+        (void)nt_game_damage_enemy(game, enemy->entity, 999.0f, 0.0f, 0.0f); /* FastRat/Alarm_3.gml */
+        return;
+    }
+    /* hurt_ticks (nexthurt) and the melee cooldown count down once per tick, in enemy_update_core. */
+    if (enemy->anim_extra_ticks) --enemy->anim_extra_ticks;
+    if (enemy->alarm_ticks) --enemy->alarm_ticks;
+    charge_crystal_sparks(game, entity, enemy, name);
+    if (enemy->alarm2_ticks) --enemy->alarm2_ticks;
+    else if (is_mimic_name(name) && enemy->animation_state == NT_GAME_STATE_TELL) {
+        /* Mimic/Alarm_2.gml:1-2: return from spr*MimicTell to spr*MimicIdle (never chases!). */
+        enemy->fire_ticks = 0u;
+        enemy->animation_state = NT_GAME_STATE_IDLE;
+        enemy->image_index = 0.0f;
+    }
+    /* SuperFrog/Alarm_2.gml:1-2: EnemyBullet2 every 3 ticks while moving (walk_ticks > 0). */
+    if (strcmp(name, "SuperFrog") == 0 && !enemy->alarm2_ticks) {
+        (void)spawn_enemy_projectile(game, entity->x, entity->y,
+            rng_range(&game->rng, 0.0f, 360.0f), 2.0f, 2.0f, 2.0f, NT_FOE_SHOT_BULLET2);
+        enemy->alarm2_ticks = 3u;
+    }
+    if (is_mimic_name(name) && visible && distance < 48.0f &&
+        enemy->animation_state == NT_GAME_STATE_HURT) {
+        /* Mimic/Other_10.gml:5-7: snap jaws (spr_walk = sprMimicFire) when hurt & target < 48 px. */
+        enemy->animation_state = NT_GAME_STATE_WALK;
+        enemy->image_index = 0.0f;
+    }
+    if (enemy->fire_ticks && enemy->alarm2_ticks == 0u) {
+        NtEnemyAct act;
+        act.game = game;
+        act.entity = entity;
+        act.enemy = enemy;
+        act.name = name;
+        act.player = player;
+        act.target_angle = target_angle;
+        enemy_attack(&act);
+    }
+    track_sniper_aim(game, entity, enemy, name, player, target_angle);
+    if (!enemy->alarm_ticks && !strict_ai_alarm(game, entity, enemy, player,
+        visible, distance, target_angle)) {
+        NtEnemyThink mind;
+        mind.game = game;
+        mind.entity = entity;
+        mind.enemy = enemy;
+        mind.name = name;
+        mind.target_angle = target_angle;
+        mind.distance = distance;
+        mind.visible = visible;
+        enemy_think(&mind);
+    }
+    if ((strcmp(name, "JungleFly") == 0 || strcmp(name, "BigMaggot") == 0) &&
+        !enemy->hurt_ticks) {
+        /* These GML Other_10 events add motion every Step. */
+        const float acceleration = strcmp(name, "JungleFly") == 0 ? 1.0f : 0.5f;
+        entity->vx += cosf(enemy->wander_angle * NT_PI / 180.0f) * acceleration;
+        entity->vy -= sinf(enemy->wander_angle * NT_PI / 180.0f) * acceleration;
+    }
+    /* Inspector & EliteInspector telekinesis pull on player AND player projectiles! */
+    pull_with_telekinesis(game, entity, enemy, name);
+    if (is_mimic_name(name) && enemy->rage && visible) {
+        enemy->wander_angle = target_angle;
+        enemy->walk_ticks = 1u;
+    }
+    if (strcmp(name, "DogGuardian") == 0 && enemy->rage == 2u) {
+        /* DogGuardian/Other_10.gml:24: maintain leap speed=8 while airborne! */
+        entity->vx = cosf(enemy->wander_angle * NT_PI / 180.0f) * 8.0f;
+        entity->vy = -sinf(enemy->wander_angle * NT_PI / 180.0f) * 8.0f;
+    }
+    walk_enemy(game, entity, enemy, name, player, acceleration);
+    if (drain_maggot_spawn(game, entity, enemy, name, player, distance)) return;
+    enemy_speed_limits(enemy, name, &maximum_speed, &minimum_speed);
+    speed = sqrtf(entity->vx * entity->vx + entity->vy * entity->vy);
+    if (speed > maximum_speed && speed > 0.0f) {
+        entity->vx *= maximum_speed / speed; entity->vy *= maximum_speed / speed;
+    } else if (speed > 0.0f && speed < minimum_speed) {
+        entity->vx *= minimum_speed / speed; entity->vy *= minimum_speed / speed;
+    }
+    if (move_enemy_with_walls(game, entity, enemy, name, player)) return;
     speed = sqrtf(entity->vx * entity->vx + entity->vy * entity->vy);
     enemy->moving = speed > 0.05f;
     if (speed > 0.0f) {
@@ -573,38 +640,8 @@ static void update_other_enemy(NtGame *game, NtEntity *entity, NtGameEnemy *enem
     update_enemy_animation(enemy, entity);
 }
 
-static void enemy_update_core(NtEntityWorld *world, NtEntityHandle handle, void *context)
+static bool update_burrowed_maggot(NtGame *game, NtEntity *entity, NtGameEnemy *enemy)
 {
-    NtGame *game = (NtGame *)context;
-    NtEntity *entity = nt_entity_get(world, handle);
-    NtGameEnemy *enemy = enemy_from_entity(game, entity);
-    float speed, nx, ny;
-    if (!game || !entity || !enemy) return;
-    if (entity->hp <= 0) {
-        enemy->dead = 1;
-        (void)nt_entity_destroy(world, handle, game);
-        return;
-    }
-    {
-        const NtEntity *player = nt_game_player(game);
-        const int32_t dx = player ? (int32_t)(entity->x - player->x) : INT32_MAX / 2;
-        const int32_t dy = player ? (int32_t)(entity->y - player->y) : INT32_MAX / 2;
-        /* Runtime culling radii doubled (x2) for smooth 3DS draw range without pop-up. */
-        enemy->cull_state = game->debug_map_active ? (uint8_t)NT_CULL_ACTIVE :
-            (uint8_t)nt_cull_classify(dx, dy, 512u * 512u, 896u * 896u);
-        if (enemy->cull_state == NT_CULL_FROZEN) return;
-        if (enemy->cull_state == NT_CULL_NEAR_UPDATE) {
-            nx = entity->x + entity->vx;
-            ny = entity->y + entity->vy;
-            if (!enemy_blocked(game, enemy, nx, entity->y)) entity->x = nx;
-            else entity->vx = 0.0f;
-            if (!enemy_blocked(game, enemy, entity->x, ny)) entity->y = ny;
-            else entity->vy = 0.0f;
-            entity->vx *= 0.85f; entity->vy *= 0.85f;
-            update_enemy_animation(enemy, entity);
-            return;
-        }
-    }
     if (enemy->flight_phase > 0u && enemy->source && strcmp(enemy->source->name, "BigMaggot") == 0) {
         /* BigMaggotBurrow (BigMaggot/Alarm_1.gml:7-13, BigMaggotBurrow/Alarm_0.gml:1-14,
            BigMaggotBurrow/Other_7.gml:1-6):
@@ -619,12 +656,12 @@ static void enemy_update_core(NtEntityWorld *world, NtEntityHandle handle, void 
                 enemy->flight_phase = 2u; /* Other_7.gml:4-5: visible = 0 after burrow anim */
                 enemy->image_index = 0.0f;
             }
-            return;
+            return true;
         }
         if (enemy->flight_phase == 2u) {
             if (enemy->alarm2_ticks > 0u) --enemy->alarm2_ticks;
             if (enemy->alarm2_ticks == 0u) {
-                const NtEntity *tgt = nt_game_player(game);
+                const NtEntity *tgt = ai_player(game);
                 const float tx_base = game->debug_map_active ? game->debug_dummy_x : (tgt ? tgt->x : entity->x);
                 const float ty_base = game->debug_map_active ? game->debug_dummy_y : (tgt ? tgt->y : entity->y);
                 const float ang = rng_range(&game->rng, 0.0f, 360.0f) * NT_PI / 180.0f;
@@ -645,7 +682,7 @@ static void enemy_update_core(NtEntityWorld *world, NtEntityHandle handle, void 
                     enemy->alarm2_ticks = 1u; /* Alarm_0.gml:13 retry next tick */
                 }
             }
-            return;
+            return true;
         }
         /* phase 3: sprBigMaggotAppear (11 frames @ 0.4/tick) */
         enemy->animation_state = NT_GAME_STATE_FIRE;
@@ -656,8 +693,13 @@ static void enemy_update_core(NtEntityWorld *world, NtEntityHandle handle, void 
             enemy->image_index = 0.0f;
             enemy->alarm_ticks = (uint16_t)rng_range(&game->rng, 10.0f, 20.0f); /* Other_7.gml:3 */
         }
-        return;
+        return true;
     }
+    return false;
+}
+
+static bool update_flying_raven(NtGame *game, NtEntity *entity, NtGameEnemy *enemy)
+{
     if (enemy->flight_phase > 0u && enemy->source && strcmp(enemy->source->name, "Raven") == 0) {
         /* RavenFly/Step_0.gml:4-26: Lift (z -= 3) -> Fly (6 px/tick) -> Land (z += 3). */
         if (enemy->flight_phase == 1u) {
@@ -692,22 +734,15 @@ static void enemy_update_core(NtEntityWorld *world, NtEntityHandle handle, void 
             }
         }
         enemy->image_index += 0.4f;
-        return;
+        return true;
     }
-    if (enemy->hurt_ticks) --enemy->hurt_ticks;
-    if (enemy->melee_cooldown_ticks) --enemy->melee_cooldown_ticks;
-    if (!enemy->melee_cooldown_ticks) enemy->can_melee = 1u;
-    /* Spawned or left overlapping a wall (a lone 16 px block inside a floor cell): step out now,
-       also while idle. Flying and burrowed states returned above; props are skipped inside. */
-    enemy_unstick(game, entity, enemy);
-    if (enemy->source && strcmp(enemy->source->name, "Maggot") != 0 &&
-        strcmp(enemy->source->name, "RadMaggot") != 0) {
-        update_other_enemy(game, entity, enemy);
-        return;
-    }
-    if (enemy->alarm_ticks) --enemy->alarm_ticks;
+    return false;
+}
+
+static void decide_enemy_action(NtGame *game, NtEntity *entity, NtGameEnemy *enemy)
+{
     if (!enemy->alarm_ticks) {
-        const NtEntity *player = nt_game_player(game);
+        const NtEntity *player = ai_player(game);
         NtEntity debug_target;
         if (game->debug_map_active) {
             memset(&debug_target, 0, sizeof(debug_target));
@@ -741,6 +776,55 @@ static void enemy_update_core(NtEntityWorld *world, NtEntityHandle handle, void 
             entity->vy -= sinf(enemy->wander_angle * NT_PI / 180.0f) * 0.5f;
         }
     }
+}
+
+static void enemy_update_core(NtEntityWorld *world, NtEntityHandle handle, void *context)
+{
+    NtGame *game = (NtGame *)context;
+    NtEntity *entity = nt_entity_get(world, handle);
+    NtGameEnemy *enemy = enemy_from_entity(game, entity);
+    float speed, nx, ny;
+    if (!game || !entity || !enemy) return;
+    if (entity->hp <= 0) {
+        enemy->dead = 1;
+        (void)nt_entity_destroy(world, handle, game);
+        return;
+    }
+    {
+        const NtEntity *player = nt_game_player(game);
+        const int32_t dx = player ? (int32_t)(entity->x - player->x) : INT32_MAX / 2;
+        const int32_t dy = player ? (int32_t)(entity->y - player->y) : INT32_MAX / 2;
+        /* Runtime culling radii doubled (x2) for smooth 3DS draw range without pop-up. */
+        enemy->cull_state = game->debug_map_active ? (uint8_t)NT_CULL_ACTIVE :
+            (uint8_t)nt_cull_classify(dx, dy, 512u * 512u, 896u * 896u);
+        if (enemy->cull_state == NT_CULL_FROZEN) return;
+        if (enemy->cull_state == NT_CULL_NEAR_UPDATE) {
+            nx = entity->x + entity->vx;
+            ny = entity->y + entity->vy;
+            if (!enemy_blocked(game, enemy, nx, entity->y)) entity->x = nx;
+            else entity->vx = 0.0f;
+            if (!enemy_blocked(game, enemy, entity->x, ny)) entity->y = ny;
+            else entity->vy = 0.0f;
+            entity->vx *= 0.85f; entity->vy *= 0.85f;
+            update_enemy_animation(enemy, entity);
+            return;
+        }
+    }
+    if (update_burrowed_maggot(game, entity, enemy)) return;
+    if (update_flying_raven(game, entity, enemy)) return;
+    if (enemy->hurt_ticks) --enemy->hurt_ticks;
+    if (enemy->melee_cooldown_ticks) --enemy->melee_cooldown_ticks;
+    if (!enemy->melee_cooldown_ticks) enemy->can_melee = 1u;
+    /* Spawned or left overlapping a wall (a lone 16 px block inside a floor cell): step out now,
+       also while idle. Flying and burrowed states returned above; props are skipped inside. */
+    enemy_unstick(game, entity, enemy);
+    if (enemy->source && strcmp(enemy->source->name, "Maggot") != 0 &&
+        strcmp(enemy->source->name, "RadMaggot") != 0) {
+        update_other_enemy(game, entity, enemy);
+        return;
+    }
+    if (enemy->alarm_ticks) --enemy->alarm_ticks;
+    decide_enemy_action(game, entity, enemy);
     if (!enemy->hurt_ticks) {
         entity->vx += cosf(enemy->wander_angle * NT_PI / 180.0f) * 0.6f;
         entity->vy -= sinf(enemy->wander_angle * NT_PI / 180.0f) * 0.6f;

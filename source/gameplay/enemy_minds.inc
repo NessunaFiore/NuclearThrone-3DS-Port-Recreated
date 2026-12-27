@@ -61,7 +61,7 @@ static void think_bandit_alarm(NtEnemyThink *self)
         if (distance > 48.0f && nt_rng_next(&game->rng) % 4u == 0u) {
             (void)spawn_enemy_projectile(game, entity->x, entity->y,
                 enemy->gun_angle + rng_range(&game->rng, -10.0f, 10.0f),
-                4.0f, 3.0f, 4.0f, 3u);
+                4.0f, 3.0f, 4.0f, NT_FOE_SHOT_BULLET1);
             enemy->alarm_ticks = (uint16_t)rng_range(&game->rng, 20.0f, 25.0f);
         } else {
             enemy->wander_angle = distance > 48.0f ?
@@ -94,7 +94,7 @@ static void think_scorpion_alarm(NtEnemyThink *self)
     bool visible = self->visible;
     /* Scorpion/Alarm_1.gml and GoldScorpion/Alarm_1.gml, in their order. */
     const bool gold = strcmp(name, "GoldScorpion") == 0;
-    const bool fire = visible && (gold || distance <= 210.0f) &&
+    const bool fire = visible && distance <= (gold ? 230.0f : 210.0f) &&
         nt_rng_next(&game->rng) % 2u == 0u;
     enemy->alarm_ticks = (uint16_t)rng_range(&game->rng, 30.0f, 40.0f);
     if (!gold) { /* scrWalk(target + orandom(60) + 180, 0, 10, 20) */
@@ -296,7 +296,7 @@ static void think_melee_family_alarm(NtEnemyThink *self)
         enemy->gun_angle = target_angle;
         (void)spawn_enemy_projectile(game, entity->x, entity->y,
             enemy->gun_angle + rng_range(&game->rng, -10.0f, 10.0f),
-            10.0f, 0.0f, 0.0f, 19u);
+            10.0f, 0.0f, 0.0f, NT_FOE_SHOT_POPO_GRENADE);
         enemy->alarm_ticks = (uint16_t)rng_range(&game->rng, 20.0f, 30.0f);
     } else if (visible) {
         enemy->wander_angle = target_angle + rng_range(&game->rng, -10.0f, 10.0f);
@@ -325,7 +325,7 @@ static void think_snow_bot_car_alarm(NtEnemyThink *self)
         enemy->gun_angle = target_angle + rng_range(&game->rng, -4.0f, 4.0f);
         /* SnowBotCar/Alarm_1.gml:21-29: red car uses sprCarThrown (25u), blue car sprFrozenCarThrown (17u). */
         (void)spawn_enemy_projectile(game, entity->x, entity->y,
-            enemy->gun_angle, 12.0f, 6.0f, 6.0f, enemy->variant == 1u ? 25u : 17u);
+            enemy->gun_angle, 12.0f, 6.0f, 6.0f, enemy->variant == 1u ? NT_FOE_SHOT_RED_CAR : NT_FOE_SHOT_CAR);
         enemy->ammo = 0u;
         enemy->walk_ticks = 0u;
         enemy->variant = 0u;
@@ -462,7 +462,7 @@ static void think_heavy_family_alarm(NtEnemyThink *self)
     if (visible && nt_rng_bounded(&game->rng, 3u) == 0u) {
         (void)spawn_enemy_projectile(game, entity->x, entity->y,
             target_angle + rng_range(&game->rng, -6.0f, 6.0f),
-            3.0f, 3.0f, 3.0f, 13u); /* Fireball inherits EnemyBullet1: damage = 3 */
+            3.0f, 3.0f, 3.0f, NT_FOE_SHOT_FIREBALL); /* Fireball inherits EnemyBullet1: damage = 3 */
         enemy->gun_angle = target_angle;
         enemy->fire_ticks = 8u;
         enemy->alarm2_ticks = 8u;

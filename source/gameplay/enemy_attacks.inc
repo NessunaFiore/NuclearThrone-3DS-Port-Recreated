@@ -26,7 +26,7 @@ static void scorpion_fire(NtEnemyAct *self)
     const float speed = rng_range(&game->rng, 3.0f, 4.0f); /* Scorpion/Alarm_2:7 */
     (void)spawn_enemy_projectile(game, entity->x, entity->y,
         enemy->gun_angle + rng_range(&game->rng, -20.0f, 20.0f),
-        speed, 2.0f, 4.0f, 4u);
+        speed, 2.0f, 4.0f, NT_FOE_SHOT_BULLET2);
     --enemy->ammo;
     enemy->alarm2_ticks = 2u;
     if (!enemy->ammo) {
@@ -48,10 +48,10 @@ static void gold_scorpion_fire(NtEnemyAct *self)
     NtGameEnemy *enemy = self->enemy;
     (void)spawn_enemy_projectile(game, entity->x, entity->y,
         enemy->gun_angle + rng_range(&game->rng, -5.0f, 5.0f),
-        rng_range(&game->rng, 5.0f, 6.0f), 2.0f, 4.0f, 4u);
+        rng_range(&game->rng, 5.0f, 6.0f), 2.0f, 4.0f, NT_FOE_SHOT_BULLET2);
     (void)spawn_enemy_projectile(game, entity->x, entity->y,
         enemy->gun_angle + rng_range(&game->rng, -40.0f, 40.0f),
-        rng_range(&game->rng, 1.5f, 2.0f), 2.0f, 4.0f, 4u);
+        rng_range(&game->rng, 1.5f, 2.0f), 2.0f, 4.0f, NT_FOE_SHOT_BULLET2);
     --enemy->ammo;
     enemy->alarm2_ticks = 1u;
     if (!enemy->ammo) {
@@ -73,8 +73,8 @@ static void jungle_fly_fire(NtEnemyAct *self)
     NtGameEnemy *enemy = self->enemy;
     /* FiredMaggot/Create_0.gml:3: meleedamage = 1. */
     (void)spawn_enemy_projectile(game, entity->x, entity->y,
-        enemy->gun_angle + rng_range(&game->rng, -1.0f, 1.0f),
-        5.0f, 1.0f, 0.0f, 6u);
+        enemy->gun_angle + rng_range(&game->rng, -10.0f, 10.0f),
+        5.0f, 1.0f, 0.0f, NT_FOE_SHOT_MAGGOT);
     --enemy->fire_ticks;
     enemy->alarm2_ticks = 2u;
 }
@@ -97,7 +97,7 @@ static void melee_bandit_fire(NtEnemyAct *self)
     const bool elite_insp = strcmp(name, "EliteInspector") == 0;
     (void)spawn_enemy_projectile(game, entity->x, entity->y,
         enemy->gun_angle,
-        2.0f, elite_insp ? 8.0f : 5.0f, 0.0f, elite_insp ? 18u : 7u);
+        2.0f, elite_insp ? 8.0f : 5.0f, 0.0f, elite_insp ? NT_FOE_SHOT_POPO_SLASH : NT_FOE_SHOT_SLASH);
     if (elite_insp) {
         entity->vx += cosf(enemy->gun_angle * NT_PI / 180.0f) * 6.0f;
         entity->vy -= sinf(enemy->gun_angle * NT_PI / 180.0f) * 6.0f;
@@ -122,15 +122,15 @@ static void gold_snow_tank_fire(NtEnemyAct *self)
     if (enemy->ammo == 16u) {
         /* GoldSnowTank/Alarm_2.gml:3-9: JockRocket with sprGoldRocket (hostile=24). */
         (void)spawn_enemy_projectile(game, entity->x, entity->y,
-            enemy->gun_angle, 2.0f, 4.0f, 4.0f, 24u);
+            enemy->gun_angle, 2.0f, 4.0f, 4.0f, NT_FOE_SHOT_GOLD_ROCKET);
     }
     {
         const float wave = (float)(16u - enemy->ammo) * 0.1f;
         const float spread = sinf(wave) * 15.0f;
         (void)spawn_enemy_projectile(game, entity->x, entity->y,
-            enemy->gun_angle + spread, 12.0f, 3.0f, 4.0f, 5u);
+            enemy->gun_angle + spread, 12.0f, 3.0f, 4.0f, NT_FOE_SHOT_BULLET4);
         (void)spawn_enemy_projectile(game, entity->x, entity->y,
-            enemy->gun_angle - spread, 12.0f, 3.0f, 4.0f, 5u);
+            enemy->gun_angle - spread, 12.0f, 3.0f, 4.0f, NT_FOE_SHOT_BULLET4);
     }
     --enemy->ammo;
     enemy->alarm2_ticks = 2u;
@@ -157,9 +157,9 @@ static void snow_tank_fire(NtEnemyAct *self)
     const float wave = (float)(16u - enemy->ammo) * 0.1f;
     const float spread = sinf(wave) * 20.0f;
     (void)spawn_enemy_projectile(game, entity->x, entity->y,
-        enemy->gun_angle + spread, 12.0f, 3.0f, 4.0f, 5u);
+        enemy->gun_angle + spread, 12.0f, 3.0f, 4.0f, NT_FOE_SHOT_BULLET4);
     (void)spawn_enemy_projectile(game, entity->x, entity->y,
-        enemy->gun_angle - spread, 12.0f, 3.0f, 4.0f, 5u);
+        enemy->gun_angle - spread, 12.0f, 3.0f, 4.0f, NT_FOE_SHOT_BULLET4);
     --enemy->ammo;
     enemy->alarm2_ticks = 2u;
     if (!enemy->ammo) {
@@ -183,7 +183,7 @@ static void buff_gator_fire(NtEnemyAct *self)
     /* BuffGator/Alarm_2.gml:6-17: 1 EnemyFlak (+-25 deg, spd 8..10) + alarm1=20..25. */
     (void)spawn_enemy_projectile(game, entity->x, entity->y,
         enemy->gun_angle + rng_range(&game->rng, -25.0f, 25.0f),
-        rng_range(&game->rng, 8.0f, 10.0f), 6.0f /* EnemyFlak/Create_0.gml dmg */, 4.0f, 20u);
+        rng_range(&game->rng, 8.0f, 10.0f), 6.0f /* EnemyFlak/Create_0.gml dmg */, 4.0f, NT_FOE_SHOT_FLAK);
     enemy->fire_ticks = 0u;
     enemy->ammo = 0u;
     enemy->alarm_ticks = (uint16_t)rng_range(&game->rng, 20.0f, 25.0f); /* BuffGator/Alarm_2.gml:17 */
@@ -205,7 +205,7 @@ static void gator_fire(NtEnemyAct *self)
     for (p_i = 0; p_i < 6u; ++p_i)
         (void)spawn_enemy_projectile(game, entity->x, entity->y,
             enemy->gun_angle + rng_range(&game->rng, -25.0f, 25.0f),
-            rng_range(&game->rng, 10.0f, 14.0f), 1.0f, 3.0f, 8u);
+            rng_range(&game->rng, 10.0f, 14.0f), 1.0f, 3.0f, NT_FOE_SHOT_BULLET3);
     enemy->fire_ticks = 0u;
     enemy->ammo = 0u;
     enemy->alarm_ticks = (uint16_t)rng_range(&game->rng, 20.0f, 25.0f); /* Gator/Alarm_2.gml:18 */
@@ -230,7 +230,7 @@ static void explo_guardian_fire(NtEnemyAct *self)
         unsigned s;
         for (s = 0; s < 14u; ++s)
             (void)spawn_enemy_projectile(game, entity->x, entity->y,
-                base_ang + (float)s * 24.0f, 10.0f, 2.0f, 3.0f, 15u);
+                base_ang + (float)s * 24.0f, 10.0f, 2.0f, 3.0f, NT_FOE_SHOT_EXPLO_GUARDIAN_BULLET);
         clear_walls_box(game, entity->x, entity->y, 32.0f); /* ExploGuardian/Alarm_2.gml:15 (PortalClear) */
         enemy->rage = 0u;
         enemy->fire_ticks = 12u;
@@ -306,7 +306,7 @@ static void wolf_fire(NtEnemyAct *self)
     int s;
     for (s = -1; s <= 1; ++s)
         (void)spawn_enemy_projectile(game, entity->x, entity->y,
-            enemy->gun_angle + (float)s * 20.0f, 4.0f, 3.0f, 3.0f, 3u);
+            enemy->gun_angle + (float)s * 20.0f, 4.0f, 3.0f, 3.0f, NT_FOE_SHOT_BULLET1);
     enemy->fire_ticks = 0u;
     enemy->walk_ticks = 0u; /* Wolf/Alarm_2.gml */
 }
@@ -326,10 +326,10 @@ static void crab_fire(NtEnemyAct *self)
     /* Crab/Alarm_2.gml:4-22: 8-tick twin-lobe spray (-20 +-3 and +20 +-3 deg, spd 5..7, alarm2=1). */
     (void)spawn_enemy_projectile(game, entity->x, entity->y,
         enemy->gun_angle - 20.0f + rng_range(&game->rng, -3.0f, 3.0f),
-        rng_range(&game->rng, 5.0f, 7.0f), 2.0f, 2.0f, 4u);
+        rng_range(&game->rng, 5.0f, 7.0f), 2.0f, 2.0f, NT_FOE_SHOT_BULLET2);
     (void)spawn_enemy_projectile(game, entity->x, entity->y,
         enemy->gun_angle + 20.0f + rng_range(&game->rng, -3.0f, 3.0f),
-        rng_range(&game->rng, 5.0f, 7.0f), 2.0f, 2.0f, 4u);
+        rng_range(&game->rng, 5.0f, 7.0f), 2.0f, 2.0f, NT_FOE_SHOT_BULLET2);
     --enemy->ammo;
     enemy->alarm2_ticks = 1u; /* Crab/Alarm_2.gml:20 */
     if (!enemy->ammo) {
@@ -353,7 +353,7 @@ static void turret_fire(NtEnemyAct *self)
     /* Turret/Alarm_2.gml:1-15: 10-round rapid EnemyBullet1 burst (spd 8, alarm2=3), then alarm1=10..15. */
     (void)spawn_enemy_projectile(game, entity->x, entity->y,
         enemy->gun_angle + rng_range(&game->rng, -4.0f, 4.0f),
-        8.0f, 3.0f, 3.0f, 3u);
+        8.0f, 3.0f, 3.0f, NT_FOE_SHOT_BULLET1);
     --enemy->ammo;
     enemy->fire_ticks = 4u;
     enemy->alarm2_ticks = 3u;
@@ -378,7 +378,7 @@ static void jungle_bandit_fire(NtEnemyAct *self)
     /* JungleBandit/Alarm_2.gml: 6-round rapid burst of EnemyBullet3 (+-8 deg, spd 11..13). */
     (void)spawn_enemy_projectile(game, entity->x, entity->y,
         enemy->gun_angle + rng_range(&game->rng, -8.0f, 8.0f),
-        rng_range(&game->rng, 11.0f, 13.0f), 1.0f, 3.0f, 8u);
+        rng_range(&game->rng, 11.0f, 13.0f), 1.0f, 3.0f, NT_FOE_SHOT_BULLET3);
     --enemy->ammo;
     enemy->alarm2_ticks = 4u;
     if (!enemy->ammo) {
@@ -404,10 +404,10 @@ static void popo_freak_fire(NtEnemyAct *self)
         enemy->gun_angle = target_angle + rng_range(&game->rng, -45.0f, 45.0f);
     (void)spawn_enemy_projectile(game, entity->x, entity->y,
         enemy->gun_angle + rng_range(&game->rng, -50.0f, 50.0f),
-        rng_range(&game->rng, 4.0f, 7.0f), 3.0f, 3.0f, 9u);
+        rng_range(&game->rng, 4.0f, 7.0f), 3.0f, 3.0f, NT_FOE_SHOT_IDPD_BULLET);
     (void)spawn_enemy_projectile(game, entity->x, entity->y,
         enemy->gun_angle + rng_range(&game->rng, -20.0f, 20.0f),
-        rng_range(&game->rng, 4.0f, 7.0f), 3.0f, 3.0f, 9u);
+        rng_range(&game->rng, 4.0f, 7.0f), 3.0f, 3.0f, NT_FOE_SHOT_IDPD_BULLET);
     --enemy->ammo;
     enemy->alarm2_ticks = 1u;
     if (!enemy->ammo) enemy->fire_ticks = 0u;
@@ -484,7 +484,7 @@ static void shielder_fire(NtEnemyAct *self)
     const float spread = egrunt ? 2.0f : 10.0f;
     (void)spawn_enemy_projectile(game, entity->x, entity->y,
         enemy->gun_angle + rng_range(&game->rng, -spread, spread),
-        spd, plasma ? 8.0f : 3.0f, 3.0f, plasma ? 11u : 9u);
+        spd, plasma ? 8.0f : 3.0f, 3.0f, plasma ? NT_FOE_SHOT_POPO_PLASMA : NT_FOE_SHOT_IDPD_BULLET);
     if (!egrunt) {
         entity->vx -= cosf(enemy->gun_angle * NT_PI / 180.0f) * 0.5f;
         entity->vy += sinf(enemy->gun_angle * NT_PI / 180.0f) * 0.5f;
@@ -519,7 +519,7 @@ static void salamander_fire(NtEnemyAct *self)
         (void)spawn_enemy_projectile(game,
             entity->x + ca * 12.0f,
             entity->y - sa * 12.0f,
-            ang, 6.0f, 1.0f, 1.0f, 22u);
+            ang, 6.0f, 1.0f, 1.0f, NT_FOE_SHOT_TRAP_FIRE);
     }
     --enemy->ammo;
     enemy->fire_ticks = 4u;
@@ -545,7 +545,7 @@ static void raven_fire(NtEnemyAct *self)
     /* Raven/Alarm_1..2.gml: 3-round EnemyBullet1 burst (spd 4, alarm2=5). */
     (void)spawn_enemy_projectile(game, entity->x, entity->y,
         enemy->gun_angle + rng_range(&game->rng, -8.0f, 8.0f),
-        4.0f, 3.0f, 3.0f, 3u);
+        4.0f, 3.0f, 3.0f, NT_FOE_SHOT_BULLET1);
     --enemy->ammo;
     enemy->alarm2_ticks = 5u;
     if (!enemy->ammo) {

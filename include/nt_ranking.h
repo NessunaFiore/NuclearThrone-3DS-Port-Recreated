@@ -12,6 +12,7 @@
 #define NT_RANK_UID_LEN 16u
 #define NT_RANK_PAGE_ROWS 10u
 #define NT_RANK_SAVE_BYTES 96u
+#define NT_RANK_MUT_LABELS 32u /* the server's cap */
 
 typedef enum NtRankKind { NT_RANK_DAILY = 0, NT_RANK_WEEKLY = 1 } NtRankKind;
 
@@ -20,7 +21,20 @@ typedef struct NtRankResult { /* one finished run waiting to be sent */
     uint16_t loops;
     uint32_t kills;
     char period[NT_RANK_PERIOD_MAX];
+    /* Only shown in Discord. has_extra is false for a run saved by an older build. */
+    bool has_extra;
+    uint8_t ultra, crown; /* ultra number (0 none), crown id */
+    uint16_t weps[2];     /* weapon ids, 0 none */
+    uint32_t muts;        /* bit (id - 1) per mutation */
+    uint32_t seconds;     /* run clock */
 } NtRankResult;
+
+typedef struct NtRankLabels { /* English names of the ids above; NULL entries are skipped */
+    const char *weps[2];
+    const char *muts[NT_RANK_MUT_LABELS];
+    unsigned mut_count;
+    const char *crown;
+} NtRankLabels;
 
 typedef struct NtRankSave {
     char uid[NT_RANK_UID_LEN + 1u];              /* random, generated once; no console identifier */
@@ -70,6 +84,6 @@ bool nt_rank_json_str(const char *json, const char *key, char *out, size_t size)
 bool nt_rank_parse_info(const char *json, NtRankInfo *info);
 bool nt_rank_parse_board(const char *json, NtRankBoard *board);
 size_t nt_rank_build_submit(char *out, size_t size, const NtRankSave *save, const char *name,
-    const NtRankResult *run);
+    const NtRankResult *run, const NtRankLabels *labels); /* labels may be NULL */
 
 #endif

@@ -137,6 +137,7 @@ static void update_boss_nothing(NtGame *game, NtGameBoss *b, const NtEntity *pl)
         const bool low_hp = b->hp * 10 <= b->max_hp * 4;
         static const float wide[7] = {0.0f, -10.0f, 10.0f, 20.0f, -20.0f, 30.0f, -30.0f};
         b->walk_ticks = 0u;
+        b->turn = 0; /* flame = sprThroneFlameIdle */
         clear_walls_radius(game, b->x, b->y, 80.0f, false);
         b->alarm1 = low_hp ? 70u : 130u;
         if (pl) {
@@ -154,6 +155,7 @@ static void update_boss_nothing(NtGame *game, NtGameBoss *b, const NtEntity *pl)
                 if (b->attack_mode == 0u) {
                     if (fabsf(pl->x - b->x) < 32.0f && rng_range(&game->rng, 0.0f, 3.0f) < 2.0f) {
                         throne_start_beam(game, b);
+                        b->turn = 1; /* sprThroneFlameBig until the next Alarm_1 */
                     } else {
                         b->alarm1 = low_hp ? 20u : 60u;
                         b->addangle = wide[nt_rng_bounded(&game->rng, low_hp ? 7u : 5u)];
@@ -168,7 +170,7 @@ static void update_boss_nothing(NtGame *game, NtGameBoss *b, const NtEntity *pl)
                     const float ox = b->x + (float)side * 70.0f, oy = b->y + 10.0f;
                     const float aim = atan2f(-(pl->y - b->y), pl->x - b->x) * 180.0f / NT_PI;
                     (void)queue_hostile_projectile(game, ox, oy, aim + rng_range(&game->rng, -25.0f, 25.0f),
-                        rng_range(&game->rng, 7.0f, 8.0f), 3.0f, 21u);
+                        rng_range(&game->rng, 7.0f, 8.0f), 3.0f, NT_FOE_SHOT_BIG_GUARDIAN_BULLET);
                 }
             }
         }
@@ -190,9 +192,9 @@ static void update_boss_nothing(NtGame *game, NtGameBoss *b, const NtEntity *pl)
            which update_bosses overwrites every tick with the angle to the player, so the shots left sideways. */
         for (flip = -1; flip <= 1; flip += 2) {
             const float f = (float)flip, y = b->y + 50.0f;
-            (void)queue_hostile_projectile(game, b->x - 40.0f * f, y, 270.0f + (b->addangle + 20.0f) * f, 6.0f, 2.0f, 29u);
-            (void)queue_hostile_projectile(game, b->x - 56.0f * f, y, 270.0f + b->addangle * f, 6.0f, 2.0f, 29u);
-            (void)queue_hostile_projectile(game, b->x - 72.0f * f, y, 270.0f + (b->addangle - 20.0f) * f, 6.0f, 2.0f, 29u);
+            (void)queue_hostile_projectile(game, b->x - 40.0f * f, y, 270.0f + (b->addangle + 20.0f) * f, 6.0f, 2.0f, NT_FOE_SHOT_HORROR_BULLET);
+            (void)queue_hostile_projectile(game, b->x - 56.0f * f, y, 270.0f + b->addangle * f, 6.0f, 2.0f, NT_FOE_SHOT_HORROR_BULLET);
+            (void)queue_hostile_projectile(game, b->x - 72.0f * f, y, 270.0f + (b->addangle - 20.0f) * f, 6.0f, 2.0f, NT_FOE_SHOT_HORROR_BULLET);
         }
     }
     /* Other_10: walk adds 2 to speed (max 4) against friction 1.7; bounces counts GML dmg. */
@@ -215,13 +217,26 @@ static void update_boss_nothing(NtGame *game, NtGameBoss *b, const NtEntity *pl)
     b->anim_slot = (uint8_t)(flash + 23u);
 }
 
+/* r > 0: the nearest statue within r. r < 0: every statue a PortalClear of half size -r touches. */
 static void throne_want_statue(NtGame *game, float x, float y, float r)
 {
-    if (game->statue_break_count >= 4u) return;
+    if (game->statue_break_count >= sizeof(game->statue_break) / sizeof(game->statue_break[0])) return;
     game->statue_break[game->statue_break_count].x = x;
     game->statue_break[game->statue_break_count].y = y;
     game->statue_break[game->statue_break_count].r = r;
     ++game->statue_break_count;
+}
+
+/* ThroneStatue/Collision_PortalClear: with the Throne awake, any PortalClear breaks the statues it touches. */
+static void throne_portal_clear(NtGame *game, float x, float y, float half)
+{
+    size_t i;
+    if (!game->throne_active || game->current_area_id != 7) return;
+    for (i = 0u; i < NT_GAME_BOSS_CAPACITY; ++i)
+        if (game->boss_used[i] && !game->boss_storage[i].dead && game->boss_storage[i].boss_id == NT_BOSS_NOTHING) {
+            throne_want_statue(game, x, y, -half);
+            return;
+        }
 }
 
 /* mskNothingActive (-125..124 x -24..79) against a statue, once the Throne is up. */

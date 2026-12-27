@@ -31,6 +31,12 @@ export class Lobby extends DurableObject {
     for (const code of Object.keys(all)) if (all[code].until < now) delete all[code];
     return all;
   }
+  async ping(code, ms) {
+    const all = await this.rooms();
+    if (!all[code]) return;
+    all[code].ms = ms;
+    await this.ctx.storage.put("rooms", all);
+  }
   async add(code, name) {
     const all = await this.rooms();
     if (Object.keys(all).length < MAX_LISTED) all[code] = { name: cleanName(name), until: Date.now() + LIST_LIFE_MS };
@@ -41,9 +47,9 @@ export class Lobby extends DurableObject {
     delete all[code];
     await this.ctx.storage.put("rooms", all);
   }
-  async list() {
+  async list(v2) { // v2 adds the host's ping: "CODE ~85 NAME"; older games get "CODE NAME"
     const all = await this.rooms();
-    return Object.entries(all).sort((a, b) => b[1].until - a[1].until).map(([code, r]) => `${code} ${r.name}\n`).join("");
+    return Object.entries(all).sort((a, b) => b[1].until - a[1].until).map(([code, r]) => `${code} ${v2 ? `~${r.ms || 0} ` : ""}${r.name}\n`).join("");
   }
 }
 
@@ -76,7 +82,7 @@ export class Room extends DurableObject {
       await this.lobby().remove(code);
       server.send("peer");
       for (const p of others) p.send("peer");
-    } else if (role === "host" && !paired) {
+    } else if (role === "host" && !paired && url.searchParams.get("private") !== "1") {
       await this.lobby().add(code, url.searchParams.get("name"));
     }
     return new Response(null, { status: 101, webSocket: client });
@@ -90,6 +96,8 @@ export class Room extends DurableObject {
     ws.serializeAttachment(a);
     if (a.count > MAX_PER_SECOND) return ws.close(1008, "too fast");
     if (typeof message === "string") {
+      const rtt = /^rtt (\d{1,4})$/.exec(message);
+      if (rtt && a.role === "host") return this.lobby().ping(a.code, Number(rtt[1]));
       if (message !== "bye") return;
       ws.serializeAttachment({ ...a, dead: true });
       for (const p of this.peers(ws)) p.send("left");
@@ -123,7 +131,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const lobby = env.LOBBY.get(env.LOBBY.idFromName("lobby"));
-    if (url.pathname === "/list") return new Response(await lobby.list(), { headers: { "content-type": "text/plain" } });
+    if (url.pathname === "/list") return new Response(await lobby.list(url.searchParams.get("v") === "2"), { headers: { "content-type": "text/plain" } });
     const code = url.pathname.startsWith("/room/") ? url.pathname.slice("/room/".length) : "";
     const role = url.searchParams.get("role");
     if (!CODE.test(code) || (role !== "host" && role !== "guest")) return new Response("nt3ds relay\n", { status: 404 });

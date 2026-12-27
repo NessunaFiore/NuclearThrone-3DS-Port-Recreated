@@ -40,6 +40,8 @@ bool nt_game_enable_second_player(NtGame *game, uint8_t race_id)
 
 const NtWeaponData *nt_game_current_weapon(const NtGame *game)
 {
+    /* A Chicken that threw its only weapon holds nothing (scrPowers.gml:238), on screen and in the HUD. */
+    if (game && game->players[0].active && game->players[0].unarmed) return NULL;
     return current_weapon(game);
 }
 

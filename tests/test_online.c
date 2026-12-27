@@ -254,6 +254,35 @@ static void test_room_list(void)
     assert(o.state == NT_ONLINE_IDLE && !f.alive);
 }
 
+static void test_host_ping_and_private_rooms(void)
+{
+    uint8_t stamp[16], op;
+    start();
+    assert(nt_online_host(&o, "ANA"));
+    assert(!strstr(f.request, "private"));
+    f.up_len = 0;
+    f.now += NT_ONLINE_PING_MS;
+    (void)nt_online_poll(&o);
+    assert(sent_frame(&op, stamp) == 4u && op == 9);
+    f.now += 90u;
+    feed_frame(&f, 10, stamp, 4);
+    (void)nt_online_poll(&o);
+    f.up_len = 0;
+    (void)nt_online_poll(&o); /* now the list is told */
+    assert(sent_frame(&op, stamp) == 6u && op == 1 && !memcmp(stamp, "rtt 90", 6));
+    start();
+    o.hidden = 1u;
+    assert(nt_online_host(&o, "ANA"));
+    assert(strstr(f.request, "&private=1 HTTP"));
+    start();
+    f.status = 200;
+    f.list = "ABCDEF ~85 ANA\nGHJKLM ~0 BOB TWO\nNPQRST 12 CUTE\n";
+    assert(nt_online_list(&o) == 3u);
+    assert(o.rooms[0].ms == 85u && !strcmp(o.rooms[0].name, "ANA"));
+    assert(o.rooms[1].ms == 0u && !strcmp(o.rooms[1].name, "BOB TWO"));
+    assert(o.rooms[2].ms == 0u && !strcmp(o.rooms[2].name, "12 CUTE")); /* a relay without the ping */
+}
+
 int main(void)
 {
     test_codes();
@@ -263,6 +292,7 @@ int main(void)
     test_refusals_leaving_and_the_quota();
     test_malformed_data_never_crashes();
     test_room_list();
+    test_host_ping_and_private_rooms();
     puts("test_online OK");
     return 0;
 }

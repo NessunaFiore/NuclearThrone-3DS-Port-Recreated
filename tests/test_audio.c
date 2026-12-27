@@ -41,6 +41,19 @@ static void test_mixer(void)
     a = play(&m, &s, NT_SND_sndAmmoPickup, NT_SFX_PLAY, 0.0f);
     b = play(&m, &s, NT_SND_sndAmmoPickup, NT_SFX_PLAY, 0.0f);
     assert(a >= 0 && a == b && nt_mixer_active_voices(&m) == 1u);
+    /* Fired every tick (Minigun), it changes voice so each shot is heard; it never takes more than a few. */
+    {
+        int prev = -1;
+        for (i = 0; i < 40; ++i) {
+            const int v = play(&m, &s, NT_SND_sndMinigun, NT_SFX_GUN, 0.0f);
+            assert(v >= 0 && v != prev);
+            prev = v;
+            nt_mixer_tick(&m);
+        }
+        assert(nt_mixer_active_voices(&m) <= 6u);
+        nt_mixer_init(&m, 1u);
+        a = play(&m, &s, NT_SND_sndAmmoPickup, NT_SFX_PLAY, 0.0f);
+    }
     /* snd_play_gun ducks the emitter to 0.3; pitch in 0.9..1.1. */
     for (i = 0; i < 100; ++i) {
         b = play(&m, &s, NT_SND_sndPistol, NT_SFX_GUN, 0.0f);
@@ -243,7 +256,7 @@ static void test_settings(void)
     nt_settings_bind(&settings, NT_SETTING_MUSIC, NT_BUTTON_X); /* not a control */
     assert(settings.percent[NT_SETTING_KEY_PICKUP] == NT_BUTTON_L);
     assert(settings.percent[NT_SETTING_MUSIC] == 90u);
-    assert(near_value(audio.master, 0.3f) && near_value(audio.music, 0.9f));
+    assert(near_value(audio.master, 1.0f) && near_value(audio.music, 0.9f));
     /* Added options: the Y.V horn is a fifth control (default X) and the auto-aim reticle is off. */
     nt_settings_default(&settings);
     assert(settings.percent[NT_SETTING_KEY_HORN] == NT_BUTTON_X && nt_settings_is_key(NT_SETTING_KEY_HORN));
@@ -344,8 +357,31 @@ static void test_boss_voices(void)
     assert(!queued(&g_game.sfx, NT_SND_sndBigBanditHalfHP));
 }
 
+/* GameCont.proto picks the "b" song of the area; the vault and areas without one keep theirs. */
+static void test_proto_areas_play_their_alternate_song(void)
+{
+    static const struct { int area; uint16_t song; } k[3] = {
+        {3, NT_SND_mus3b}, {100, NT_SND_mus100}, {2, NT_SND_mus2}
+    };
+    unsigned i;
+    for (i = 0u; i < 3u; ++i) {
+        NtMusicState st;
+        NtMusicInput in;
+        NtSfxQueue q;
+        memset(&q, 0, sizeof(q));
+        memset(&in, 0, sizeof(in));
+        nt_music_init(&st);
+        in.scene = NT_MUSIC_SCENE_GAME;
+        in.area = (int16_t)k[i].area;
+        in.proto = 1u;
+        nt_music_step(&st, &in, &q);
+        assert(st.song == k[i].song);
+    }
+}
+
 int main(void)
 {
+    test_proto_areas_play_their_alternate_song();
     test_boss_voices();
     test_tables();
     test_mixer();

@@ -19,20 +19,24 @@ function scrFire(_wep, _consume_ammo = true) {
 		_accuracy = accuracy
 	
 	// Steroids TB
-    if race == Race.Steroids && scr_skill_get(mut_throne_butt) && _weapon_type != Ammo.None {
-		var _cost = scr_weapon_get_cost(_wep),
-			_amount = scrAmmoGetPickupAmount(_wep)
+    if (race == Race.Steroids && scr_skill_get(mut_throne_butt) && _weapon_type != Ammo.None) {
+		var _cost = scr_weapon_get_cost(bwep),
+			_bweapon_type = scr_weapon_get_type(bwep)
 		
-		if (random(_amount) < _cost) && ((random(2) < 1 || !bcan_shoot) && random(3) < 2) {
-			scrPlayerGiveAmmo(id, _weapon_type, ceil(_amount * 0.5), true)
+		if (_bweapon_type != Ammo.None) {
+			var _amount = scrAmmoGetPickupAmount(_bweapon_type)
+			
+			if (random(_amount) < _cost && (random(2) < 1 || (!bcan_shoot && random(3) < 2))) {
+				scrPlayerGiveAmmo(id, _bweapon_type, ceil(_amount * 0.5), true)
+			}
 		}
     }
 	
 	// Laser brain lightning FX
-    if scr_weapon_get_type(_wep) == Ammo.Energy && scr_skill_get(mut_laser_brain) {
+    if (scr_weapon_get_type(_wep) == Ammo.Energy && scr_skill_get(mut_laser_brain)) {
 		var _count = scr_weapon_get_cost(_wep)
 		
-        repeat _count {
+        repeat (_count) {
             with instance_create(x, y, LaserBrain) {
                 image_speed = 0.4 - random(0.1)
                 image_angle = random_angle
@@ -67,7 +71,10 @@ function scrFire(_wep, _consume_ammo = true) {
 	}
 	
 	if (!_is_melee) {
-		if (scr_weapon_get_type(_wep) != Ammo.None && wep != wep_jackhammer) {
+		if (scr_weapon_get_type(_wep) != Ammo.None
+			&& wep != wep_jackhammer && wep != wep_energy_sword
+			&& wep != wep_energy_hammer && wep != wep_energy_screwdriver
+		) {
 			GameCont.hasfiredshots = true
 		}
 	}
@@ -77,7 +84,12 @@ function scrFire(_wep, _consume_ammo = true) {
 		case wep_revolver:
 		case wep_rusty_revolver:
 		case wep_golden_revolver:
-			snd_play_gun(_is_golden ? sndGoldPistol : sndPistol)
+			if (_wep == wep_rusty_revolver) {
+				snd_play_gun(sndRustyRevolver)
+			}
+			else {
+				snd_play_gun(_is_golden ? sndGoldPistol : sndPistol)
+			}
 			scrBulletShotShellFX(Shell)
 			with scr_projectile_create(x, y, Bullet1, _gunangle, 16) {
 				scr_projectile_spread(4)
@@ -170,13 +182,16 @@ function scrFire(_wep, _consume_ammo = true) {
 			scr_weapon_post(_gunangle, 10, 2, 5)
 			with scr_projectile_create(x, y, Grenade, _gunangle, 10) {
 				scr_projectile_spread(3)
-				if (_is_golden) sprite_index = sprGoldGrenade
+				if (_is_golden) {
+					sprite_index = sprGoldGrenade
+					speed ++
+				}
 			}
 			break
 		case wep_minigun:
 			snd_play_gun(sndMinigun)
 			scrBulletShotShellFX(Shell, 40)
-			scr_weapon_post(_gunangle, 7, 4, 4, 0.6)
+			scr_weapon_post(_gunangle, 7, 4, 4, 0.4)
 			with scr_projectile_create(x, y, Bullet1, _gunangle, 16) {
 				scr_projectile_spread(13)
 			}
@@ -930,6 +945,13 @@ function scrFire(_wep, _consume_ammo = true) {
 				creator = other.id
 			}
 			scr_weapon_post(_gunangle, 30, 8, 6)
+			break
+		case wep_ultra_plasma_cannon:
+			snd_play_gun(_laser_brain ? sndPlasmaUltraUpg : sndPlasmaUltra)
+			with scr_projectile_create(x, y, PlasmaUltra, _gunangle, 1.5) {
+				scr_projectile_spread(1)
+			}
+			scr_weapon_post(_gunangle, 60, 30, 16, 18)
 			break
 		default: print("Unkown weapon:", _wep)
 	}

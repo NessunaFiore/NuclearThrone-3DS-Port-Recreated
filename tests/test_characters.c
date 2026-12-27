@@ -134,7 +134,7 @@ static void test_meat_explosion_resolves_immediately_under_ring_saturation(void)
         memset(p, 0, sizeof(*p));
         p->x = 8.0f * 32.0f + 48.0f;
         p->y = 8.0f * 32.0f;
-        p->hostile = 3u;
+        p->hostile = NT_FOE_SHOT_BULLET1;
         p->damage = 3.0f;
     }
     /* Saturate NtRing (96) with 120 simultaneous MeatExplosions in the same tick. */
@@ -221,6 +221,12 @@ static void test_etapa_c_passives(void)
         int16_t ehp0 = nt_entity_get_const(&g_game.entities, g_game.enemy_storage[0].entity)->hp;
         assert(nt_game_damage_player(&g_game, 1.0f, 0.0f)); /* Triggers Blast Armor PopoExplosion! */
         {
+            NtGameInput inp;
+            unsigned t;
+            memset(&inp, 0, sizeof(inp));
+            for (t = 0u; t < 5u; ++t) nt_game_step(&g_game, inp);
+        }
+        {
             const NtEntity *ee = nt_entity_get_const(&g_game.entities, g_game.enemy_storage[0].entity);
             assert(!ee || ee->hp < ehp0);
         }
@@ -243,7 +249,7 @@ static void test_etapa_c_passives(void)
 static void test_etapa_d_actives(void)
 {
     NtGameInput in;
-    /* 1. Fish Roll moves at 6.0 for 14 ticks */
+    /* 1. Fish Roll moves at his own top speed (4) for 14 ticks */
     setup_flat_room();
     nt_game_set_character(&g_game, NT_RACE_FISH);
     memset(&in, 0, sizeof(in));
@@ -252,7 +258,7 @@ static void test_etapa_d_actives(void)
         float x0 = nt_game_player(&g_game)->x;
         nt_game_step(&g_game, in);
         assert(nt_game_player_state(&g_game, 0u)->roll_ticks == 13u);
-        assert(nt_game_player(&g_game)->x > x0 + 5.0f);
+        assert(nt_game_player(&g_game)->x > x0 + 3.0f);
     }
 
     /* 2. Crystal Shield starts ONLY on fresh press, stops projectiles only, and does NOT re-trigger while held! */
@@ -271,7 +277,7 @@ static void test_etapa_d_actives(void)
         p->x = nt_game_player(&g_game)->x + 12.0f;
         p->y = nt_game_player(&g_game)->y;
         p->vx = -4.0f;
-        p->hostile = 3u;
+        p->hostile = NT_FOE_SHOT_BULLET1;
         p->damage = 3.0f;
         nt_game_step(&g_game, in);
         assert(nt_game_player(&g_game)->hp == 10);
@@ -504,6 +510,17 @@ static void test_revision6_character_fixes(void)
     nt_game_step(&g_game, in);
     assert(fabsf(g_game.strikes[0].x - nt_game_player(&g_game)->x - 64.0f) < 0.5f);
     assert(g_game.strikes[0].remaining == 5u);
+    { /* aimed by hand, it opens on the crosshair: near, or further than the gamepad's 64 px */
+        static const uint8_t reach[2] = {24u, 150u};
+        for (t = 0u; t < 2u; ++t) {
+            setup_flat_room();
+            nt_game_set_character(&g_game, NT_RACE_ROGUE);
+            in.aim_degrees = 90.0f; in.aim_distance = reach[t]; in.ability_held = true;
+            nt_game_step(&g_game, in);
+            assert(fabsf(nt_game_player(&g_game)->y - g_game.strikes[0].y - (float)reach[t]) < 0.5f);
+            assert(fabsf(g_game.strikes[0].x - nt_game_player(&g_game)->x) < 0.5f);
+        }
+    }
     /* I13: Y.V. needs ammo for both shots. */
     setup_flat_room();
     nt_game_set_character(&g_game, NT_RACE_VENUZ);

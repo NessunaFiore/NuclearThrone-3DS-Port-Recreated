@@ -1,42 +1,42 @@
 static const uint32_t k_golden[] = {
-    0x7F1D9CAEu, /* Bandit */
+    0x63386C9Bu, /* Bandit */
     0x8A732147u, /* Barrel */
     0x6C609B12u, /* BigMaggot */
     0x176062F3u, /* BoneFish */
-    0x9A259539u, /* BuffGator */
-    0x3884B221u, /* Crab */
+    0xE37C4AE9u, /* BuffGator */
+    0x01FA910Au, /* Crab */
     0x1D527387u, /* CrownGuardian */
     0xC78C2E10u, /* DogGuardian */
-    0x18DED5E4u, /* EliteGrunt */
-    0x32512158u, /* EliteInspector */
+    0x31FC1F24u, /* EliteGrunt */
+    0x38E6159Bu, /* EliteInspector */
     0x4184BF50u, /* EliteShielder */
-    0xC69F0765u, /* ExploFreak */
-    0x8EF97B87u, /* ExploGuardian */
-    0x6B2B728Au, /* Exploder */
-    0x34834BB1u, /* FastRat */
+    0x42ED08E4u, /* ExploFreak */
+    0x274E2844u, /* ExploGuardian */
+    0x413E719Fu, /* Exploder */
+    0xD859AC1Au, /* FastRat */
     0xF604821Au, /* FireBaller */
     0x5B605BF7u, /* Freak */
     0x839804BDu, /* FrogEgg */
-    0xC3813C45u, /* Gator */
+    0x77AC0318u, /* Gator */
     0xC29A9A51u, /* GoldBarrel */
-    0x78D4CAF0u, /* GoldScorpion */
-    0xAFD3057Fu, /* GoldSnowTank */
+    0x87D725F8u, /* GoldScorpion */
+    0x9735C7C6u, /* GoldSnowTank */
     0xAA448BD3u, /* Grunt */
-    0xD5A43A08u, /* Guardian */
-    0x3C817A8Cu, /* HostileHorror */
+    0x21D30C34u, /* Guardian */
+    0xF42CDE3Bu, /* HostileHorror */
     0x19334C89u, /* Inspector */
     0xF14CF8D3u, /* InvLaserCrystal */
     0x70B9DDC3u, /* InvSpider */
     0x6964E5FBu, /* Jock */
     0xA56BDF7Au, /* JungleAssassin */
-    0x430368CEu, /* JungleBandit */
-    0x6DEAA7B3u, /* JungleFly */
+    0x7CE56402u, /* JungleBandit */
+    0x8A50FB6Au, /* JungleFly */
     0x1C2B015Bu, /* LaserCrystal */
     0xFDEB6AD7u, /* LightningCrystal */
-    0xC0D95A04u, /* Maggot */
-    0xF98FD325u, /* MaggotSpawn */
-    0xAD8FC9CAu, /* MeleeBandit */
-    0xB807576Cu, /* Mimic */
+    0x4091ABC8u, /* Maggot */
+    0x335119BDu, /* MaggotSpawn */
+    0x0D269A3Fu, /* MeleeBandit */
+    0x69C9032Au, /* Mimic */
     0x8195953Bu, /* Molefish */
     0xCF7170F2u, /* Molesarge */
     0x83AA66B6u, /* Necromancer */
@@ -44,24 +44,24 @@ static const uint32_t k_golden[] = {
     0x12BA876Au, /* RadChest */
     0x37A245B0u, /* RadChestBig */
     0x2C0258E0u, /* RadMaggot */
-    0xEDDB14F8u, /* RadMaggotChest */
+    0x2331688Cu, /* RadMaggotChest */
     0x4B7BB3E6u, /* Rat */
-    0x4D404291u, /* Ratking */
-    0x96121B87u, /* RatkingRage */
+    0xB8A4E087u, /* Ratking */
+    0x6D257C7Eu, /* RatkingRage */
     0x9EA084CAu, /* Raven */
     0x81C25659u, /* RhinoFreak */
     0x06938B0Fu, /* Salamander */
     0x7BD00650u, /* Scorpion */
     0xC1FC9329u, /* Shielder */
-    0x046085B7u, /* Sniper */
+    0x6FB5365Au, /* Sniper */
     0xAF4F95A5u, /* SnowBot */
-    0x23328C61u, /* SnowBotCar */
-    0x4E1C875Eu, /* SnowMan */
+    0x64DB9873u, /* SnowBotCar */
+    0xBC027610u, /* SnowMan */
     0x23A97BD9u, /* SnowTank */
-    0x0AA3F033u, /* Spider */
-    0x32C0EA5Du, /* SuperFireBaller */
-    0x3150598Du, /* SuperFrog */
-    0xB8487C13u, /* SuperMimic */
+    0x85696059u, /* Spider */
+    0xEB53AD50u, /* SuperFireBaller */
+    0xB5A46DE7u, /* SuperFrog */
+    0x19C2BA0Fu, /* SuperMimic */
     0xE38FABE2u, /* ToxicBarrel */
     0xDD231E7Cu, /* Turret */
     0x4A98A3B7u, /* Turtle */
@@ -69,287 +69,287 @@ static const uint32_t k_golden[] = {
     0xAD1A5134u, /* WepMimic */
     0x78246538u, /* Wolf */
     0x4AC99803u, /* YVBoss */
-    0xFA2F1DDAu, /* race 1 ultra 0 mutations 0 */
-    0x9677E0F0u, /* race 1 ultra 0 mutations 1 */
-    0xA28E5489u, /* race 1 ultra 0 mutations 2 */
-    0xA7137382u, /* race 1 ultra 1 mutations 0 */
-    0x55F479EFu, /* race 1 ultra 1 mutations 1 */
-    0x4FC96E67u, /* race 1 ultra 1 mutations 2 */
-    0x52256822u, /* race 1 ultra 2 mutations 0 */
-    0x3005C655u, /* race 1 ultra 2 mutations 1 */
-    0xA0C5C321u, /* race 1 ultra 2 mutations 2 */
-    0xA0723D3Eu, /* race 1 ultra 3 mutations 0 */
-    0x128EF746u, /* race 1 ultra 3 mutations 1 */
-    0xDA4C5D7Bu, /* race 1 ultra 3 mutations 2 */
-    0x49356576u, /* race 2 ultra 0 mutations 0 */
-    0xB771054Du, /* race 2 ultra 0 mutations 1 */
-    0xA64B6039u, /* race 2 ultra 0 mutations 2 */
-    0x6B58B755u, /* race 2 ultra 1 mutations 0 */
-    0x0FDA60F0u, /* race 2 ultra 1 mutations 1 */
-    0x9C651466u, /* race 2 ultra 1 mutations 2 */
-    0x6C7930EBu, /* race 2 ultra 2 mutations 0 */
-    0x28799C8Eu, /* race 2 ultra 2 mutations 1 */
-    0xEF93BB55u, /* race 2 ultra 2 mutations 2 */
-    0x43D6B6F7u, /* race 2 ultra 3 mutations 0 */
-    0xFFD578EEu, /* race 2 ultra 3 mutations 1 */
-    0x063B1A7Bu, /* race 2 ultra 3 mutations 2 */
-    0xBBB41C73u, /* race 3 ultra 0 mutations 0 */
-    0x18FF5F49u, /* race 3 ultra 0 mutations 1 */
-    0x54A5E137u, /* race 3 ultra 0 mutations 2 */
-    0x78466DD6u, /* race 3 ultra 1 mutations 0 */
-    0x74079B68u, /* race 3 ultra 1 mutations 1 */
-    0x559A74FEu, /* race 3 ultra 1 mutations 2 */
-    0x48AF789Fu, /* race 3 ultra 2 mutations 0 */
-    0x7213C3A4u, /* race 3 ultra 2 mutations 1 */
-    0xB0E87E90u, /* race 3 ultra 2 mutations 2 */
-    0x9768628Fu, /* race 3 ultra 3 mutations 0 */
-    0xA4613FE4u, /* race 3 ultra 3 mutations 1 */
-    0x2439E4ABu, /* race 3 ultra 3 mutations 2 */
-    0x7805832Fu, /* race 4 ultra 0 mutations 0 */
-    0xFA59C846u, /* race 4 ultra 0 mutations 1 */
-    0xAFF47913u, /* race 4 ultra 0 mutations 2 */
-    0xA3B7BD49u, /* race 4 ultra 1 mutations 0 */
-    0x55D2826Cu, /* race 4 ultra 1 mutations 1 */
-    0xDE00B000u, /* race 4 ultra 1 mutations 2 */
-    0xA6647E6Bu, /* race 4 ultra 2 mutations 0 */
-    0xAB2D54D4u, /* race 4 ultra 2 mutations 1 */
-    0x2903912Cu, /* race 4 ultra 2 mutations 2 */
-    0x103F3FEFu, /* race 4 ultra 3 mutations 0 */
-    0x7B08D945u, /* race 4 ultra 3 mutations 1 */
-    0xB73A1C7Bu, /* race 4 ultra 3 mutations 2 */
-    0x90E28AC6u, /* race 5 ultra 0 mutations 0 */
-    0x59128104u, /* race 5 ultra 0 mutations 1 */
-    0x2178E9DAu, /* race 5 ultra 0 mutations 2 */
+    0x3335FEA2u, /* race 1 ultra 0 mutations 0 */
+    0x424591C7u, /* race 1 ultra 0 mutations 1 */
+    0xA8A90F09u, /* race 1 ultra 0 mutations 2 */
+    0x9DA4E46Du, /* race 1 ultra 1 mutations 0 */
+    0xF5EDCF89u, /* race 1 ultra 1 mutations 1 */
+    0xD34CA73Eu, /* race 1 ultra 1 mutations 2 */
+    0x02030CCFu, /* race 1 ultra 2 mutations 0 */
+    0x4D9A9BECu, /* race 1 ultra 2 mutations 1 */
+    0x8F1587D0u, /* race 1 ultra 2 mutations 2 */
+    0x4428616Bu, /* race 1 ultra 3 mutations 0 */
+    0x58379D43u, /* race 1 ultra 3 mutations 1 */
+    0xB699BB6Eu, /* race 1 ultra 3 mutations 2 */
+    0x8ACED0B1u, /* race 2 ultra 0 mutations 0 */
+    0xB28246CEu, /* race 2 ultra 0 mutations 1 */
+    0x8EA8A66Du, /* race 2 ultra 0 mutations 2 */
+    0xB9301688u, /* race 2 ultra 1 mutations 0 */
+    0xE82C7228u, /* race 2 ultra 1 mutations 1 */
+    0xD4D40FD1u, /* race 2 ultra 1 mutations 2 */
+    0xBED9C778u, /* race 2 ultra 2 mutations 0 */
+    0xE7E150EEu, /* race 2 ultra 2 mutations 1 */
+    0x2364CEDCu, /* race 2 ultra 2 mutations 2 */
+    0x6F326A43u, /* race 2 ultra 3 mutations 0 */
+    0x14CF113Au, /* race 2 ultra 3 mutations 1 */
+    0x386A6A93u, /* race 2 ultra 3 mutations 2 */
+    0xE8526B11u, /* race 3 ultra 0 mutations 0 */
+    0x2F69EC55u, /* race 3 ultra 0 mutations 1 */
+    0x06B7D59Au, /* race 3 ultra 0 mutations 2 */
+    0x0C5DA6DBu, /* race 3 ultra 1 mutations 0 */
+    0x0D3B68A9u, /* race 3 ultra 1 mutations 1 */
+    0xAE1DE8F9u, /* race 3 ultra 1 mutations 2 */
+    0x3E5BE413u, /* race 3 ultra 2 mutations 0 */
+    0x922287DFu, /* race 3 ultra 2 mutations 1 */
+    0xFAF4E483u, /* race 3 ultra 2 mutations 2 */
+    0xA3584D00u, /* race 3 ultra 3 mutations 0 */
+    0x9279AD1Au, /* race 3 ultra 3 mutations 1 */
+    0xFD4CF0C1u, /* race 3 ultra 3 mutations 2 */
+    0x8D39B3FAu, /* race 4 ultra 0 mutations 0 */
+    0xF67A7496u, /* race 4 ultra 0 mutations 1 */
+    0x67A3FFEFu, /* race 4 ultra 0 mutations 2 */
+    0x9FF387F9u, /* race 4 ultra 1 mutations 0 */
+    0x5953E3AAu, /* race 4 ultra 1 mutations 1 */
+    0x6902F37Eu, /* race 4 ultra 1 mutations 2 */
+    0x4B1D02D4u, /* race 4 ultra 2 mutations 0 */
+    0xB9B99093u, /* race 4 ultra 2 mutations 1 */
+    0x4A656E2Au, /* race 4 ultra 2 mutations 2 */
+    0x107CFCB0u, /* race 4 ultra 3 mutations 0 */
+    0x84B34164u, /* race 4 ultra 3 mutations 1 */
+    0x9D4A307Eu, /* race 4 ultra 3 mutations 2 */
+    0x3278130Bu, /* race 5 ultra 0 mutations 0 */
+    0xA6612B42u, /* race 5 ultra 0 mutations 1 */
+    0xAE98FCF1u, /* race 5 ultra 0 mutations 2 */
     0xAED70B77u, /* race 5 ultra 1 mutations 0 */
-    0x0879B45Bu, /* race 5 ultra 1 mutations 1 */
-    0x17C7F772u, /* race 5 ultra 1 mutations 2 */
-    0xFC1EBAC7u, /* race 5 ultra 2 mutations 0 */
-    0x218119A5u, /* race 5 ultra 2 mutations 1 */
-    0x040F2DAAu, /* race 5 ultra 2 mutations 2 */
-    0xF777159Du, /* race 5 ultra 3 mutations 0 */
-    0x39A29EFAu, /* race 5 ultra 3 mutations 1 */
-    0xDD2C3951u, /* race 5 ultra 3 mutations 2 */
-    0x33878731u, /* race 6 ultra 0 mutations 0 */
-    0x6C9011D6u, /* race 6 ultra 0 mutations 1 */
-    0x393B3D77u, /* race 6 ultra 0 mutations 2 */
-    0x58BE7FDFu, /* race 6 ultra 1 mutations 0 */
-    0xB99CA8F0u, /* race 6 ultra 1 mutations 1 */
-    0x2C64C688u, /* race 6 ultra 1 mutations 2 */
-    0x2C0A903Au, /* race 6 ultra 2 mutations 0 */
-    0x16A010EBu, /* race 6 ultra 2 mutations 1 */
-    0x388A24AFu, /* race 6 ultra 2 mutations 2 */
-    0xB85A4C82u, /* race 6 ultra 3 mutations 0 */
-    0x16ECA8ABu, /* race 6 ultra 3 mutations 1 */
-    0x31E245CBu, /* race 6 ultra 3 mutations 2 */
-    0x828DA7C9u, /* race 7 ultra 0 mutations 0 */
-    0xBF63CC3Bu, /* race 7 ultra 0 mutations 1 */
-    0x3C67F0BFu, /* race 7 ultra 0 mutations 2 */
-    0xD25F9BA1u, /* race 7 ultra 1 mutations 0 */
-    0x36EEAD8Eu, /* race 7 ultra 1 mutations 1 */
-    0xAC72B0CEu, /* race 7 ultra 1 mutations 2 */
-    0x9A3E78DFu, /* race 7 ultra 2 mutations 0 */
-    0x738E4BAEu, /* race 7 ultra 2 mutations 1 */
-    0xFC245755u, /* race 7 ultra 2 mutations 2 */
-    0xE9F4D186u, /* race 7 ultra 3 mutations 0 */
-    0xD7B749C5u, /* race 7 ultra 3 mutations 1 */
-    0x33D887F0u, /* race 7 ultra 3 mutations 2 */
-    0x6745EA40u, /* race 8 ultra 0 mutations 0 */
-    0xD7884CFDu, /* race 8 ultra 0 mutations 1 */
-    0x8A9A3EF3u, /* race 8 ultra 0 mutations 2 */
-    0x365AA4FEu, /* race 8 ultra 1 mutations 0 */
-    0x2CD272C2u, /* race 8 ultra 1 mutations 1 */
-    0x1F1F0D64u, /* race 8 ultra 1 mutations 2 */
-    0x828AD017u, /* race 8 ultra 2 mutations 0 */
-    0xF8C8DCDDu, /* race 8 ultra 2 mutations 1 */
-    0x0880C0C2u, /* race 8 ultra 2 mutations 2 */
-    0x762483BFu, /* race 8 ultra 3 mutations 0 */
-    0xF26AA72Eu, /* race 8 ultra 3 mutations 1 */
-    0x85E53EFFu, /* race 8 ultra 3 mutations 2 */
-    0x3AFEB053u, /* race 9 ultra 0 mutations 0 */
-    0xF87942FBu, /* race 9 ultra 0 mutations 1 */
-    0xC7AE0791u, /* race 9 ultra 0 mutations 2 */
-    0xA2FDE916u, /* race 9 ultra 1 mutations 0 */
-    0xC1B1578Au, /* race 9 ultra 1 mutations 1 */
-    0x8E22AD75u, /* race 9 ultra 1 mutations 2 */
-    0x4A15B3BAu, /* race 9 ultra 2 mutations 0 */
-    0x84519865u, /* race 9 ultra 2 mutations 1 */
-    0x9FE622F7u, /* race 9 ultra 2 mutations 2 */
-    0xF965CD2Du, /* race 9 ultra 3 mutations 0 */
-    0xA38245BDu, /* race 9 ultra 3 mutations 1 */
-    0xD3DD9612u, /* race 9 ultra 3 mutations 2 */
-    0x25B799B3u, /* race 10 ultra 0 mutations 0 */
-    0x439A5E5Eu, /* race 10 ultra 0 mutations 1 */
-    0x5FADBDA9u, /* race 10 ultra 0 mutations 2 */
-    0xA1912C2Bu, /* race 10 ultra 1 mutations 0 */
-    0x038714F2u, /* race 10 ultra 1 mutations 1 */
-    0x83958EC5u, /* race 10 ultra 1 mutations 2 */
-    0x17296723u, /* race 10 ultra 2 mutations 0 */
-    0xEFC08A35u, /* race 10 ultra 2 mutations 1 */
-    0x4232CCC4u, /* race 10 ultra 2 mutations 2 */
-    0xCCA19989u, /* race 10 ultra 3 mutations 0 */
-    0x8975E914u, /* race 10 ultra 3 mutations 1 */
-    0x32952427u, /* race 10 ultra 3 mutations 2 */
-    0x83AD2D6Bu, /* race 11 ultra 0 mutations 0 */
-    0x2733449Cu, /* race 11 ultra 0 mutations 1 */
-    0xE5052040u, /* race 11 ultra 0 mutations 2 */
-    0x2F83AAABu, /* race 11 ultra 1 mutations 0 */
-    0x953EE732u, /* race 11 ultra 1 mutations 1 */
-    0x21251DD7u, /* race 11 ultra 1 mutations 2 */
-    0xC6752719u, /* race 11 ultra 2 mutations 0 */
-    0x99BC15BEu, /* race 11 ultra 2 mutations 1 */
-    0xAB85F3A0u, /* race 11 ultra 2 mutations 2 */
-    0x2AE5F846u, /* race 11 ultra 3 mutations 0 */
-    0xB7570FE7u, /* race 11 ultra 3 mutations 1 */
-    0x6BCFB5C2u, /* race 11 ultra 3 mutations 2 */
-    0xC4DFCAB8u, /* race 12 ultra 0 mutations 0 */
-    0x438298A1u, /* race 12 ultra 0 mutations 1 */
-    0x818E4FFFu, /* race 12 ultra 0 mutations 2 */
-    0xB03041D3u, /* race 12 ultra 1 mutations 0 */
-    0xD480DD06u, /* race 12 ultra 1 mutations 1 */
-    0x2A13FE32u, /* race 12 ultra 1 mutations 2 */
-    0x0F8019BDu, /* race 12 ultra 2 mutations 0 */
-    0x7AFA2A69u, /* race 12 ultra 2 mutations 1 */
-    0xB095A3F9u, /* race 12 ultra 2 mutations 2 */
-    0xD0C97A09u, /* race 12 ultra 3 mutations 0 */
-    0xC16F406Du, /* race 12 ultra 3 mutations 1 */
-    0xD45B1AA4u, /* race 12 ultra 3 mutations 2 */
-    0x7A71A4DBu, /* weapon 0 */
-    0xF96BBDEBu, /* weapon 1 */
-    0x4F64AEC7u, /* weapon 2 */
-    0xB1507B22u, /* weapon 3 */
-    0x0DE335FEu, /* weapon 4 */
-    0x940BB141u, /* weapon 5 */
-    0x767E232Fu, /* weapon 6 */
-    0x0BD0D8A1u, /* weapon 7 */
-    0x974A2B58u, /* weapon 8 */
-    0x9AD3220Cu, /* weapon 9 */
-    0xDA548ACFu, /* weapon 10 */
-    0x4C212800u, /* weapon 11 */
-    0x110753C7u, /* weapon 12 */
-    0xCB101DCAu, /* weapon 13 */
-    0xB2A0B8DFu, /* weapon 14 */
-    0xF5AF3F17u, /* weapon 15 */
-    0x960627ECu, /* weapon 16 */
-    0x952B88DCu, /* weapon 17 */
-    0x00D15AECu, /* weapon 18 */
-    0xD2EE14FCu, /* weapon 19 */
-    0x99D85181u, /* weapon 20 */
-    0xE8B0E491u, /* weapon 21 */
-    0xA76B7BAEu, /* weapon 22 */
-    0x8854C56Bu, /* weapon 23 */
-    0xFB352976u, /* weapon 24 */
-    0xF257A3E2u, /* weapon 25 */
-    0xCCCC8F1Bu, /* weapon 26 */
-    0xE9885A35u, /* weapon 27 */
-    0xFE5E5ADCu, /* weapon 28 */
-    0xD604C8BBu, /* weapon 29 */
-    0x7A72AFC1u, /* weapon 30 */
-    0x60BB16ABu, /* weapon 31 */
-    0xF3620EF4u, /* weapon 32 */
-    0x0273135Eu, /* weapon 33 */
-    0xEFAF997Du, /* weapon 34 */
-    0x3838BA94u, /* weapon 35 */
-    0xEB55156Bu, /* weapon 36 */
+    0x38304B0Du, /* race 5 ultra 1 mutations 1 */
+    0x3B1043B5u, /* race 5 ultra 1 mutations 2 */
+    0x07954288u, /* race 5 ultra 2 mutations 0 */
+    0x7DBD0164u, /* race 5 ultra 2 mutations 1 */
+    0x78905DF8u, /* race 5 ultra 2 mutations 2 */
+    0xC481D5F9u, /* race 5 ultra 3 mutations 0 */
+    0x76F51876u, /* race 5 ultra 3 mutations 1 */
+    0x41F30783u, /* race 5 ultra 3 mutations 2 */
+    0x1C7B8EBEu, /* race 6 ultra 0 mutations 0 */
+    0x4BA770D1u, /* race 6 ultra 0 mutations 1 */
+    0x9C659283u, /* race 6 ultra 0 mutations 2 */
+    0x37F4DD08u, /* race 6 ultra 1 mutations 0 */
+    0x595B3EF3u, /* race 6 ultra 1 mutations 1 */
+    0xFCBC299Bu, /* race 6 ultra 1 mutations 2 */
+    0xFA2E3AA2u, /* race 6 ultra 2 mutations 0 */
+    0x44AFC159u, /* race 6 ultra 2 mutations 1 */
+    0x0EEC9389u, /* race 6 ultra 2 mutations 2 */
+    0x632BCEC5u, /* race 6 ultra 3 mutations 0 */
+    0xD09252ECu, /* race 6 ultra 3 mutations 1 */
+    0x0650919Cu, /* race 6 ultra 3 mutations 2 */
+    0xAE142FE1u, /* race 7 ultra 0 mutations 0 */
+    0x9DD8F0BFu, /* race 7 ultra 0 mutations 1 */
+    0xE6EE38DDu, /* race 7 ultra 0 mutations 2 */
+    0xE456A44Du, /* race 7 ultra 1 mutations 0 */
+    0x6D3D21D0u, /* race 7 ultra 1 mutations 1 */
+    0x34198C7Au, /* race 7 ultra 1 mutations 2 */
+    0x025297E9u, /* race 7 ultra 2 mutations 0 */
+    0xBEDB6FC7u, /* race 7 ultra 2 mutations 1 */
+    0x8E526BF3u, /* race 7 ultra 2 mutations 2 */
+    0xF6837B31u, /* race 7 ultra 3 mutations 0 */
+    0xB439E05Bu, /* race 7 ultra 3 mutations 1 */
+    0xC9B95C15u, /* race 7 ultra 3 mutations 2 */
+    0xA389ED41u, /* race 8 ultra 0 mutations 0 */
+    0x8BEF5610u, /* race 8 ultra 0 mutations 1 */
+    0xCF9358E5u, /* race 8 ultra 0 mutations 2 */
+    0xF355ECE4u, /* race 8 ultra 1 mutations 0 */
+    0x34C8883Cu, /* race 8 ultra 1 mutations 1 */
+    0x1DE2BF62u, /* race 8 ultra 1 mutations 2 */
+    0x325D5D79u, /* race 8 ultra 2 mutations 0 */
+    0x125D0CB2u, /* race 8 ultra 2 mutations 1 */
+    0x7E410F34u, /* race 8 ultra 2 mutations 2 */
+    0x958364F6u, /* race 8 ultra 3 mutations 0 */
+    0xB4641F7Bu, /* race 8 ultra 3 mutations 1 */
+    0x1619D881u, /* race 8 ultra 3 mutations 2 */
+    0x1FF77DD6u, /* race 9 ultra 0 mutations 0 */
+    0x68ABF2C4u, /* race 9 ultra 0 mutations 1 */
+    0xFFC2673Bu, /* race 9 ultra 0 mutations 2 */
+    0x54A9C67Eu, /* race 9 ultra 1 mutations 0 */
+    0x01657FD6u, /* race 9 ultra 1 mutations 1 */
+    0xAE03E727u, /* race 9 ultra 1 mutations 2 */
+    0xE05A4AA6u, /* race 9 ultra 2 mutations 0 */
+    0x4B4C677Cu, /* race 9 ultra 2 mutations 1 */
+    0x1F020BB1u, /* race 9 ultra 2 mutations 2 */
+    0x9B977940u, /* race 9 ultra 3 mutations 0 */
+    0x37A9B86Du, /* race 9 ultra 3 mutations 1 */
+    0x9AB4366Eu, /* race 9 ultra 3 mutations 2 */
+    0x6CE3A870u, /* race 10 ultra 0 mutations 0 */
+    0x3F4814FBu, /* race 10 ultra 0 mutations 1 */
+    0xBD1DAEE6u, /* race 10 ultra 0 mutations 2 */
+    0xBD7B8D13u, /* race 10 ultra 1 mutations 0 */
+    0x52A07398u, /* race 10 ultra 1 mutations 1 */
+    0x7C3CF10Au, /* race 10 ultra 1 mutations 2 */
+    0xF487A6B3u, /* race 10 ultra 2 mutations 0 */
+    0x750884E4u, /* race 10 ultra 2 mutations 1 */
+    0x05A0CD9Au, /* race 10 ultra 2 mutations 2 */
+    0xB0380B29u, /* race 10 ultra 3 mutations 0 */
+    0x315C40F0u, /* race 10 ultra 3 mutations 1 */
+    0x0FB78CB6u, /* race 10 ultra 3 mutations 2 */
+    0x96357F04u, /* race 11 ultra 0 mutations 0 */
+    0xFA46261Bu, /* race 11 ultra 0 mutations 1 */
+    0xAB8BE0E1u, /* race 11 ultra 0 mutations 2 */
+    0x87CD6AAEu, /* race 11 ultra 1 mutations 0 */
+    0x12CC4FD1u, /* race 11 ultra 1 mutations 1 */
+    0xCD212996u, /* race 11 ultra 1 mutations 2 */
+    0xE6752E9Cu, /* race 11 ultra 2 mutations 0 */
+    0xD2FCFCD3u, /* race 11 ultra 2 mutations 1 */
+    0x69779597u, /* race 11 ultra 2 mutations 2 */
+    0xA038D885u, /* race 11 ultra 3 mutations 0 */
+    0x77ACC57Cu, /* race 11 ultra 3 mutations 1 */
+    0x370DAE56u, /* race 11 ultra 3 mutations 2 */
+    0xC303A84Du, /* race 12 ultra 0 mutations 0 */
+    0xAE1AD30Bu, /* race 12 ultra 0 mutations 1 */
+    0x38809C22u, /* race 12 ultra 0 mutations 2 */
+    0xBA990D2Fu, /* race 12 ultra 1 mutations 0 */
+    0xAEB4B0ACu, /* race 12 ultra 1 mutations 1 */
+    0x6950E99Cu, /* race 12 ultra 1 mutations 2 */
+    0x0F2161C7u, /* race 12 ultra 2 mutations 0 */
+    0x94573EF7u, /* race 12 ultra 2 mutations 1 */
+    0x090BCFC4u, /* race 12 ultra 2 mutations 2 */
+    0x54BB21EBu, /* race 12 ultra 3 mutations 0 */
+    0x61865E19u, /* race 12 ultra 3 mutations 1 */
+    0x9A140B4Cu, /* race 12 ultra 3 mutations 2 */
+    0x3A93BCD2u, /* weapon 0 */
+    0xA87D3C29u, /* weapon 1 */
+    0x96B6F9B8u, /* weapon 2 */
+    0x616392E4u, /* weapon 3 */
+    0x80D70149u, /* weapon 4 */
+    0x66AFBA2Du, /* weapon 5 */
+    0x7E5F9689u, /* weapon 6 */
+    0x7AA41AB2u, /* weapon 7 */
+    0xF193B23Fu, /* weapon 8 */
+    0x02405D4Au, /* weapon 9 */
+    0x3267724Fu, /* weapon 10 */
+    0x6EC4A724u, /* weapon 11 */
+    0xB4D03090u, /* weapon 12 */
+    0x26906CA9u, /* weapon 13 */
+    0x9EA0181Bu, /* weapon 14 */
+    0x7E5D6DEDu, /* weapon 15 */
+    0x266618CFu, /* weapon 16 */
+    0x7CF02F18u, /* weapon 17 */
+    0x415E6FDEu, /* weapon 18 */
+    0x3CA23221u, /* weapon 19 */
+    0xD34CD285u, /* weapon 20 */
+    0xBE123E22u, /* weapon 21 */
+    0xB7A496ABu, /* weapon 22 */
+    0x6560A83Eu, /* weapon 23 */
+    0x2FB65ADBu, /* weapon 24 */
+    0x070FC853u, /* weapon 25 */
+    0xE5DF2330u, /* weapon 26 */
+    0x58112677u, /* weapon 27 */
+    0xE8005BA2u, /* weapon 28 */
+    0x263E6F6Cu, /* weapon 29 */
+    0x53DD624Eu, /* weapon 30 */
+    0x14B0E5F4u, /* weapon 31 */
+    0x340C23F0u, /* weapon 32 */
+    0x0A1BB113u, /* weapon 33 */
+    0x126C079Fu, /* weapon 34 */
+    0xA0006EF2u, /* weapon 35 */
+    0x9BE152A4u, /* weapon 36 */
     0x3D3C5BDEu, /* weapon 37 */
-    0x224F835Fu, /* weapon 38 */
-    0x9EE89068u, /* weapon 39 */
-    0x651560FEu, /* weapon 40 */
-    0x300947B7u, /* weapon 41 */
-    0xA312E14Du, /* weapon 42 */
-    0x404D352Du, /* weapon 43 */
+    0x636C901Du, /* weapon 38 */
+    0x5819E82Bu, /* weapon 39 */
+    0x8884A09Au, /* weapon 40 */
+    0x6E71BDBCu, /* weapon 41 */
+    0xE605333Bu, /* weapon 42 */
+    0xA3A65EA6u, /* weapon 43 */
     0xA6070987u, /* weapon 44 */
-    0x2289D081u, /* weapon 45 */
-    0x8A30E4E8u, /* weapon 46 */
-    0xB7A8C5C8u, /* weapon 47 */
-    0x7F913CA0u, /* weapon 48 */
-    0xC737EE49u, /* weapon 49 */
-    0x6C3DA6FFu, /* weapon 50 */
-    0x3FBBB8B7u, /* weapon 51 */
-    0x680EF07Au, /* weapon 52 */
-    0xD9C388C0u, /* weapon 53 */
-    0x6EE7FAF6u, /* weapon 54 */
-    0xEED5C8A7u, /* weapon 55 */
-    0x8ABE7673u, /* weapon 56 */
-    0x229043E7u, /* weapon 57 */
-    0x4D52625Bu, /* weapon 58 */
-    0x08E52BDBu, /* weapon 59 */
-    0x0CA5E266u, /* weapon 60 */
-    0x7B3117CFu, /* weapon 61 */
-    0xE7235541u, /* weapon 62 */
-    0x0BEF795Du, /* weapon 63 */
-    0xDDDDD886u, /* weapon 64 */
-    0x154A5B17u, /* weapon 65 */
-    0x6CBE297Au, /* weapon 66 */
-    0x61DEAB21u, /* weapon 67 */
-    0xCB23E856u, /* weapon 68 */
-    0x38066BE6u, /* weapon 69 */
-    0xF79F464Du, /* weapon 70 */
-    0x92EE407Du, /* weapon 71 */
-    0x66125A70u, /* weapon 72 */
-    0x6D0C64ABu, /* weapon 73 */
-    0xC2EEEAE8u, /* weapon 74 */
-    0x9CD5E3D1u, /* weapon 75 */
-    0x8F44F41Au, /* weapon 76 */
-    0xB695CB7Du, /* weapon 77 */
-    0xD8C6B55Au, /* weapon 78 */
-    0xDF13F812u, /* weapon 79 */
-    0xA38ABB7Du, /* weapon 80 */
-    0x2602C879u, /* weapon 81 */
-    0x28134DF4u, /* weapon 82 */
-    0x1E131ED5u, /* weapon 83 */
-    0xA4047C11u, /* weapon 84 */
-    0x5DBA5B1Du, /* weapon 85 */
-    0x6F4F5E27u, /* weapon 86 */
-    0xEDDEDB64u, /* weapon 87 */
-    0x27C707FAu, /* weapon 88 */
-    0x642BE5CEu, /* weapon 89 */
-    0x429571DBu, /* weapon 90 */
-    0x59CB7ADBu, /* weapon 91 */
-    0xE2C61A77u, /* weapon 92 */
-    0xA556A735u, /* weapon 93 */
-    0xC3676820u, /* weapon 94 */
-    0x06B83E1Au, /* weapon 95 */
-    0xB57A8141u, /* weapon 96 */
+    0x01195996u, /* weapon 45 */
+    0xE792B589u, /* weapon 46 */
+    0xF551371Fu, /* weapon 47 */
+    0x6E4DB469u, /* weapon 48 */
+    0xC9EDC662u, /* weapon 49 */
+    0xB9681AD3u, /* weapon 50 */
+    0xD6F81588u, /* weapon 51 */
+    0x97F42251u, /* weapon 52 */
+    0xAE2E7C83u, /* weapon 53 */
+    0x90B3C8C9u, /* weapon 54 */
+    0x1759264Bu, /* weapon 55 */
+    0xC04F1F75u, /* weapon 56 */
+    0x318DCC34u, /* weapon 57 */
+    0x80E86BB3u, /* weapon 58 */
+    0x23A55DCEu, /* weapon 59 */
+    0x78CDBD13u, /* weapon 60 */
+    0xCDEC8830u, /* weapon 61 */
+    0xB3199658u, /* weapon 62 */
+    0x56C287BAu, /* weapon 63 */
+    0x55D68E21u, /* weapon 64 */
+    0xB03A9412u, /* weapon 65 */
+    0xAB972E2Au, /* weapon 66 */
+    0x7FF6C2A3u, /* weapon 67 */
+    0xA166E010u, /* weapon 68 */
+    0xBEBDF818u, /* weapon 69 */
+    0x16BDEFB6u, /* weapon 70 */
+    0x2182CDC1u, /* weapon 71 */
+    0x31861C09u, /* weapon 72 */
+    0x858D6179u, /* weapon 73 */
+    0x54A42C79u, /* weapon 74 */
+    0x3FF60833u, /* weapon 75 */
+    0xBD3C7F5Au, /* weapon 76 */
+    0xBBE7B097u, /* weapon 77 */
+    0x593CB4D5u, /* weapon 78 */
+    0x296AA91Fu, /* weapon 79 */
+    0x75E3F41Bu, /* weapon 80 */
+    0x4AC45763u, /* weapon 81 */
+    0x7227FA1Du, /* weapon 82 */
+    0xD13E3099u, /* weapon 83 */
+    0x37969AADu, /* weapon 84 */
+    0x300195FFu, /* weapon 85 */
+    0x739A53E9u, /* weapon 86 */
+    0x25B2151Eu, /* weapon 87 */
+    0x0685C7ACu, /* weapon 88 */
+    0x0025BB9Eu, /* weapon 89 */
+    0xAE508640u, /* weapon 90 */
+    0x61B7EBEAu, /* weapon 91 */
+    0x7E141463u, /* weapon 92 */
+    0xE7DB8C13u, /* weapon 93 */
+    0x8007D696u, /* weapon 94 */
+    0xC5932DB0u, /* weapon 95 */
+    0xC223094Eu, /* weapon 96 */
     0x9BA4D300u, /* weapon 97 */
-    0x791FA597u, /* weapon 98 */
-    0xAA3ACF43u, /* weapon 99 */
-    0x4C2F6932u, /* weapon 100 */
-    0x51085962u, /* weapon 101 */
-    0x8D1F1CA8u, /* weapon 102 */
-    0x6D3A9ACEu, /* weapon 103 */
-    0x80C1DA1Bu, /* weapon 104 */
-    0x327D5E69u, /* weapon 105 */
-    0xF2638F96u, /* weapon 106 */
-    0xE2C1EF8Eu, /* weapon 107 */
-    0x7EB5D0D7u, /* weapon 108 */
-    0x1873DD94u, /* weapon 109 */
-    0x6E8C77A5u, /* weapon 110 */
-    0x8A0A1858u, /* weapon 111 */
-    0x1CF99FA3u, /* weapon 112 */
-    0xB9DCF7CBu, /* weapon 113 */
-    0x96E2A2B1u, /* weapon 114 */
-    0x241043CAu, /* weapon 115 */
-    0x88F97F58u, /* weapon 116 */
-    0xC7F094C8u, /* weapon 117 */
-    0x0037E8E9u, /* weapon 118 */
-    0x490A4428u, /* weapon 119 */
-    0x0E391209u, /* weapon 120 */
-    0x1E8888A8u, /* weapon 121 */
-    0x399FE7F1u, /* weapon 122 */
-    0xBC500734u, /* boss 0 */
-    0x3E52304Eu, /* boss 1 */
-    0x589E6A4Fu, /* boss 2 */
-    0xC66419E7u, /* boss 3 */
-    0x2688C2DAu, /* boss 4 */
-    0x81C6DA8Fu, /* boss 5 */
-    0xE10EA0FAu, /* boss 6 */
-    0x5770A761u, /* boss 7 */
-    0xF2FE10DDu, /* boss 8 */
-    0x62A4A59Au, /* boss 9 */
-    0x255BE3FCu, /* boss 10 */
-    0x9F298648u, /* boss 11 */
-    0x438106FFu, /* boss 12 */
-    0xAAF607BFu, /* boss 13 */
-    0x514DCD82u, /* boss 14 */
-    0xECFBA851u, /* boss 15 */
+    0xA686CE72u, /* weapon 98 */
+    0x8FFBC274u, /* weapon 99 */
+    0x5C04EB81u, /* weapon 100 */
+    0x26646A0Bu, /* weapon 101 */
+    0x658D8CF1u, /* weapon 102 */
+    0x02040895u, /* weapon 103 */
+    0x853BF5CAu, /* weapon 104 */
+    0x358A6164u, /* weapon 105 */
+    0x8CC97864u, /* weapon 106 */
+    0xA5E59536u, /* weapon 107 */
+    0xEBDCADF6u, /* weapon 108 */
+    0xB1B5A50Eu, /* weapon 109 */
+    0xA9DE930Au, /* weapon 110 */
+    0xE6DA85DEu, /* weapon 111 */
+    0xC8F2D1E1u, /* weapon 112 */
+    0x3866167Cu, /* weapon 113 */
+    0x797244CAu, /* weapon 114 */
+    0xFB990D37u, /* weapon 115 */
+    0xDC681D52u, /* weapon 116 */
+    0xF58D956Fu, /* weapon 117 */
+    0xB3D888E3u, /* weapon 118 */
+    0xEE26EF8Au, /* weapon 119 */
+    0x8E814ABDu, /* weapon 120 */
+    0x36A25CC5u, /* weapon 121 */
+    0x39BA499Bu, /* weapon 122 */
+    0xEACF9539u, /* boss 0 */
+    0xB791EC5Du, /* boss 1 */
+    0x1C5F5F9Eu, /* boss 2 */
+    0x229FD8F5u, /* boss 3 */
+    0x2336A022u, /* boss 4 */
+    0xF6A5571Eu, /* boss 5 */
+    0xE77A651Au, /* boss 6 */
+    0x8ABD4155u, /* boss 7 */
+    0xD56B184Fu, /* boss 8 */
+    0x2830AE29u, /* boss 9 */
+    0x921EB9A0u, /* boss 10 */
+    0xA656B362u, /* boss 11 */
+    0x5C6C50FCu, /* boss 12 */
+    0x9586221Bu, /* boss 13 */
+    0x43634AB3u, /* boss 14 */
+    0xDBEF5266u, /* boss 15 */
     0u };

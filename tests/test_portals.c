@@ -73,7 +73,7 @@ static void test_portal_data_table(void)
 
     /* Universal portal atlas must cover all 6 visible portal types. */
     /* 6 portals + 5 PortalL sparks + lightning + 16 debris + dust + 8 ambience. */
-    assert(nt_portal_atlas_count == 37u);
+    assert(nt_portal_atlas_count == 38u);
     assert(nt_portal_atlas_find("WindNight")->idle_count == 9u);
     assert(strcmp(nt_portal_atlas_find("PortalL5")->name, "PortalL5") == 0);
     assert(nt_portal_atlas_find("PortalLightning")->idle_count == 6u);

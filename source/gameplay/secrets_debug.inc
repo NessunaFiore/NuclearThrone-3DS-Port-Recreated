@@ -373,7 +373,9 @@ size_t nt_game_format_debug_indicator(const NtGame *game, bool english,
 
 void nt_game_reseed(NtGame *game, uint32_t seed)
 {
-    if (game) nt_rng_seed(&game->rng, seed);
+    if (!game) return;
+    nt_rng_seed(&game->rng, seed);
+    nt_rng_seed(&game->weapon_rng, seed ^ WEAPON_STREAM);
 }
 
 /* Tangle/Create_0.gml sound and TangleSeed/Destroy_0.gml (Trapper: five more tangles). */
@@ -434,7 +436,7 @@ static void update_water_mines(NtGame *game)
         game->acting_source = "WaterMine";
         for (shot = 0u; shot < 16u; ++shot)
             (void)queue_hostile_projectile(game, x, y - 12.0f,
-                angle + (float)shot * 22.5f, rng_range(&game->rng, 5.0f, 12.0f), 1.0f, 8u);
+                angle + (float)shot * 22.5f, rng_range(&game->rng, 5.0f, 12.0f), 1.0f, NT_FOE_SHOT_BULLET3);
         game->acting_source = NULL;
         emit_sfx(game, NT_SND_sndOasisExplosion, NT_SFX_PLAY);
     }
@@ -446,9 +448,9 @@ static void ally_take_hits(NtGame *game, NtGameAlly *al)
     size_t i;
     for (i = 0u; i < NT_GAME_PROJECTILE_CAPACITY && al->hp > 0; ++i) {
         const NtGameProjectile *p = &game->projectile_storage[i];
-        const bool slash = game->projectile_pool.used[i] && p->hostile == 7u;
+        const bool slash = game->projectile_pool.used[i] && p->hostile == NT_FOE_SHOT_SLASH;
         if (!game->projectile_pool.used[i] || !p->hostile || p->damage <= 0.0f) continue;
-        if (p->hostile == 16u || p->hostile == 19u || p->hostile == 26u) continue; /* beams, nades, missiles */
+        if (p->hostile == NT_FOE_SHOT_LASER || p->hostile == NT_FOE_SHOT_POPO_GRENADE || p->hostile == NT_FOE_SHOT_BIG_DOG_MISSILE) continue; /* beams, nades, missiles */
         if (fabsf(p->x - al->x) > (slash ? 16.0f : 8.0f) || fabsf(p->y - al->y) > (slash ? 16.0f : 8.0f)) continue;
         if (slash && al->hurt_ticks) continue;
         al->hurt_ticks = 0u; /* each bullet hits */
@@ -457,27 +459,24 @@ static void ally_take_hits(NtGame *game, NtGameAlly *al)
     }
 }
 
-static void update_ability_entities(NtGame *game)
+static void step_snares(NtGame *game, size_t *i, size_t *j)
 {
-    const NtEntity *player = nt_game_player(game);
-    size_t i, j;
-    if (!game || !player) return;
-    update_water_mines(game);
-    /* 1. Plant TangleSeed -> Tangle (scrPowers.gml:116-131, Tangle/Collision_enemy.gml) */
-    for (i = 0; i < NT_GAME_SNARE_CAPACITY; ++i) {
-        NtGameSnare *sn = &game->snares[i];
+    for (*i = 0; *i < NT_GAME_SNARE_CAPACITY; ++*i) {
+        NtGameSnare *sn = &game->snares[*i];
         if (!sn->active) continue;
         sn->image_index += 0.4f;
         if (!sn->bloomed) {
             const float nx = sn->x + sn->vx, ny = sn->y + sn->vy;
             bool hit_enemy = false;
-            for (j = 0; j < NT_GAME_ENEMY_CAPACITY; ++j) {
-                const NtGameEnemy *en = &game->enemy_storage[j];
+            for (*j = 0; *j < NT_GAME_ENEMY_CAPACITY; ++*j) {
+                const NtGameEnemy *en = &game->enemy_storage[*j];
                 const NtEntity *ee;
-                if (!game->enemy_used[j] || !en->active || en->dead) continue;
+                if (!game->enemy_used[*j] || !en->active || en->dead) continue;
                 ee = nt_entity_get_const(&game->entities, en->entity);
                 if (ee && hypotf(ee->x - nx, ee->y - ny) <= 16.0f) { hit_enemy = true; break; }
             }
+            for (*j = 0; !hit_enemy && *j < NT_GAME_BOSS_CAPACITY; ++*j)
+                hit_enemy = boss_is_foe(game, *j) && boss_point_in_hitbox(&game->boss_storage[*j], nx, ny, 8.0f);
             if (blocked(game, nx, ny) || hit_enemy) {
                 sn->vx = sn->vy = 0.0f;
                 sn->bloomed = 1u;
@@ -487,27 +486,38 @@ static void update_ability_entities(NtGame *game)
                 sn->x = nx; sn->y = ny; /* TangleSeed has no friction */
             }
         } else {
-            for (j = 0; j < NT_GAME_ENEMY_CAPACITY; ++j) {
-                NtGameEnemy *en = &game->enemy_storage[j];
+            for (*j = 0; *j < NT_GAME_ENEMY_CAPACITY; ++*j) {
+                NtGameEnemy *en = &game->enemy_storage[*j];
                 NtEntity *ee;
-                if (!game->enemy_used[j] || !en->active || en->dead) continue;
+                if (!game->enemy_used[*j] || !en->active || en->dead) continue;
                 ee = nt_entity_get(&game->entities, en->entity);
                 if (ee && hypotf(ee->x - sn->x, ee->y - sn->y) <= 24.0f) {
                     ee->vx *= 0.1f; ee->vy *= 0.1f; /* Tangle/Collision_enemy.gml: 10% movement */
                     /* Plant Throne Butt (Tangle/Collision_enemy.gml:13): execute snared enemies <= 33% HP! */
                     if (nt_game_has_mutation(game, NT_MUT_THRONE_BUTT) &&
                         ee->hp > 0 && (float)ee->hp <= en->max_hp * 0.33f) {
-                        spawn_weapon_fx(game, 35u, ee->x, ee->y, 0.0f, 0.0f, 0.0f, 15u); /* sprTangleKill */
+                        spawn_weapon_fx(game, NT_FX_TANGLE_KILL, ee->x, ee->y, 0.0f, 0.0f, 0.0f, 15u); /* sprTangleKill */
                         (void)nt_game_damage_enemy(game, en->entity, 999.0f, 0.0f, 0.0f);
                     }
                 }
             }
+            for (*j = 0; nt_game_has_mutation(game, NT_MUT_THRONE_BUTT) && *j < NT_GAME_BOSS_CAPACITY; ++*j) {
+                const NtGameBoss *b = &game->boss_storage[*j]; /* update_bosses slows them down */
+                if (!boss_is_foe(game, *j) || (float)b->hp > (float)b->max_hp * 0.33f ||
+                    !boss_point_in_hitbox(b, sn->x, sn->y, 16.0f)) continue;
+                spawn_weapon_fx(game, NT_FX_TANGLE_KILL, b->x, b->y, 0.0f, 0.0f, 0.0f, 15u);
+                (void)nt_game_damage_boss(game, *j, 100000.0f);
+            }
         }
     }
-    /* 2. Rebel Allies (Ally/Step_0.gml, Alarm_1.gml, Alarm_2.gml, Destroy_0.gml) */
-    for (i = 0; i < NT_GAME_ALLY_CAPACITY; ++i) {
-        NtGameAlly *al = &game->allies[i];
+}
+
+static void step_allies(NtGame *game, const NtEntity *player, size_t *i, size_t j)
+{
+    for (*i = 0; *i < NT_GAME_ALLY_CAPACITY; ++*i) {
+        NtGameAlly *al = &game->allies[*i];
         const NtEntity *target = NULL;
+        NtEntity boss_target; /* only x and y are used */
         float best_d2 = 240.0f * 240.0f;
         const NtEntity *host_player = nt_game_player(game);
         if (!al->active) continue;
@@ -531,7 +541,7 @@ static void update_ability_entities(NtGame *game)
             /* Ally/Alarm_2.gml:1-4: hp--, AllyDamage bleed FX, alarm[2] = 30 */
             al->decay_ticks = 30u;
             if (al->hp > 0) --al->hp;
-            spawn_weapon_fx(game, 34u, al->x, al->y, 0.0f, 0.0f, 0.0f, 10u); /* sprAllyDamage */
+            spawn_weapon_fx(game, NT_FX_ALLY_DAMAGE, al->x, al->y, 0.0f, 0.0f, 0.0f, 10u); /* sprAllyDamage */
             if (al->hp <= 0) emit_sfx(game, NT_SND_sndAllyDead, NT_SFX_PLAY);
         }
         if (al->hp <= 0) {
@@ -551,7 +561,7 @@ static void update_ability_entities(NtGame *game)
                         pr->angle_degrees = rad * 180.0f / NT_PI;
                         pr->damage = 3.0f;
                         pr->knockback = 1.0f;
-                        pr->special_kind = 24u; /* AllyBullet (non-explosive!) */
+                        pr->special_kind = NT_SHOT_ALLY_BULLET; /* AllyBullet (non-explosive!) */
                         pr->lifetime_ticks = 45u;
                     }
                 }
@@ -579,6 +589,17 @@ static void update_ability_entities(NtGame *game)
             d2 = (ee->x - al->x) * (ee->x - al->x) + (ee->y - al->y) * (ee->y - al->y);
             if (d2 < best_d2) { best_d2 = d2; target = ee; }
         }
+        for (j = 0; j < NT_GAME_BOSS_CAPACITY; ++j) {
+            const NtGameBoss *b = &game->boss_storage[j];
+            float d2;
+            if (!boss_is_foe(game, j)) continue;
+            d2 = (b->x - al->x) * (b->x - al->x) + (b->y - al->y) * (b->y - al->y);
+            if (d2 >= best_d2) continue;
+            best_d2 = d2;
+            memset(&boss_target, 0, sizeof(boss_target));
+            boss_target.x = b->x; boss_target.y = b->y;
+            target = &boss_target;
+        }
         if (al->fire_cd > 0u) {
             --al->fire_cd;
         } else {
@@ -603,7 +624,7 @@ static void update_ability_entities(NtGame *game)
                         pr->angle_degrees = ang;
                         pr->damage = 3.0f; /* AllyBullet/Create_0.gml:5 */
                         pr->knockback = 1.0f;
-                        pr->special_kind = 24u;
+                        pr->special_kind = NT_SHOT_ALLY_BULLET;
                         pr->lifetime_ticks = 60u;
                     }
                     al->fire_cd = nt_game_has_mutation(game, NT_MUT_THRONE_BUTT) ? 5u : 8u;
@@ -652,7 +673,10 @@ static void update_ability_entities(NtGame *game)
             if (my_al != 0.0f && !blocked(game, al->x, al->y + my_al)) { al->y += my_al; al->moving = 1u; }
         }
     }
-    /* 3. Rogue Portal Strike (PortalStrike/Alarm_0.gml:1-35: 5 sequential explosions, CAN hurt Rogue!) */
+}
+
+static void step_strikes(NtGame *game, size_t i)
+{
     for (i = 0; i < NT_GAME_STRIKE_CAPACITY; ++i) {
         NtGameStrike *st = &game->strikes[i];
         if (!st->active || st->aiming) continue;
@@ -660,6 +684,8 @@ static void update_ability_entities(NtGame *game)
             --st->timer;
             continue;
         }
+        if (nt_game_has_mutation(game, NT_MUT_THRONE_BUTT)) /* PortalStrike/Alarm_0.gml: 4 + random(8) flames */
+            spawn_blue_flames(game, st->x, st->y, 4u + nt_rng_bounded(&game->rng, 8u), 34.0f);
         nt_game_spawn_explosion_typed(game, st->x, st->y,
             nt_game_has_mutation(game, NT_MUT_THRONE_BUTT) ? NT_EXPLO_ROGUE_STRIKE_TB : NT_EXPLO_ROGUE_STRIKE);
         --st->remaining;
@@ -672,12 +698,26 @@ static void update_ability_entities(NtGame *game)
             st->timer = 1u; /* alarm[0] = 2 */
         }
     }
+}
+
+static void update_ability_entities(NtGame *game)
+{
+    const NtEntity *player = nt_game_player(game);
+    size_t i, j;
+    if (!game || !player) return;
+    update_water_mines(game);
+    /* 1. Plant TangleSeed -> Tangle (scrPowers.gml:116-131, Tangle/Collision_enemy.gml) */
+    step_snares(game, &i, &j);
+    /* 2. Rebel Allies (Ally/Step_0.gml, Alarm_1.gml, Alarm_2.gml, Destroy_0.gml) */
+    step_allies(game, player, &i, j);
+    /* 3. Rogue Portal Strike (PortalStrike/Alarm_0.gml:1-35: 5 sequential explosions, CAN hurt Rogue!) */
+    step_strikes(game, i);
     /* 4. HorrorBullet (special_kind==25) destroys hostile typ==1 projectiles on contact */
     for (i = 0; i < NT_GAME_PROJECTILE_CAPACITY; ++i) {
         const NtGameProjectile *hb;
         if (!game->projectile_used[i]) continue;
         hb = &game->projectile_storage[i];
-        if (hb->hostile || hb->special_kind != 25u) continue;
+        if (hb->hostile || hb->special_kind != NT_SHOT_HORROR_BEAM) continue;
         for (j = 0; j < NT_GAME_PROJECTILE_CAPACITY; ++j) {
             const NtGameProjectile *ep;
             if (!game->projectile_used[j]) continue;
@@ -769,5 +809,5 @@ void nt_player_slot_load(NtGame *game, const NtPlayerSlot *slot)
 static bool partner_alive(const NtGame *game)
 {
     const NtEntity *b = nt_entity_get_const(&game->entities, game->partner.player);
-    return b && b->hp > 0;
+    return b && (b->hp > 0 || game->partner.state.headless); /* a headless Chicken still plays */
 }

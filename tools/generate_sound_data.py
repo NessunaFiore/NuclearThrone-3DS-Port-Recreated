@@ -47,6 +47,10 @@ OVERRIDES = {
     "wep_golden_shotgun": [("sndGoldShotgun", "snd_play")],
     "wep_double_shotgun": [("sndDoubleShotgun", "snd_play")],
     "wep_sawed_off_shotgun": [("sndSawedOffShotgun", "snd_play")],
+    "wep_rusty_revolver": [("sndPistol", "snd_play_gun")],
+    "wep_frog_pistol": [("sndFrogPistol", "snd_play_gun")],
+    # scrFire.gml:395 plays the Upg sound without Laser Brain.
+    "wep_energy_hammer": [("sndEnergyHammerUpg", "snd_play_gun")],
     "wep_guitar": [("sndGuitar", "snd_play_gun")],
     "wep_electric_guitar": [("sndElectricGuitar", "snd_play_gun")],
 }

@@ -6,6 +6,8 @@
 #include <string.h>
 
 #include "nt_area_atlases.h"
+#include "nt_boss_data.h"
+#include "nt_character_data.h"
 #include "nt_gameplay.h"
 #include "nt_levelgen.h"
 #include "nt_mutation_data.h"
@@ -467,7 +469,7 @@ static void test_rev5_etapa_d_e_f_rads_and_all_25_ultras(void)
     nt_game_set_level(&g_game, g_tiles, 16u, 16u, 8u, 8u);
     nt_game_set_character(&g_game, 10u); /* Rebel */
     (void)nt_game_debug_set_ultra(&g_game, 1u); /* Personal Guard */
-    nt_game_on_level_advance(&g_game, 2u, 1u);
+    nt_game_on_level_advance(&g_game, 2u, 1u); nt_game_level_arrival(&g_game, 1u);
     {
         unsigned allies = 0u;
         for (t = 0; t < (int)NT_GAME_ALLY_CAPACITY; ++t) {
@@ -556,8 +558,386 @@ static void test_rev5_etapa_g_throne_butt_all_12(void)
     assert(pl->hp == 6); /* healed at ticks 30 and 60 */
 }
 
+/* enemy/Collision_Player.gml:3: Gamma Guts spares you from whatever is at 6 hp or less, not from tougher ones. */
+static void test_gamma_guts_contact(void)
+{
+    static uint8_t tiles[32u * 32u];
+    unsigned k;
+    for (k = 0u; k < 2u; ++k) {
+        NtGameInput in;
+        NtEntity *pl;
+        size_t i;
+        int hp;
+        unsigned t;
+        memset(&in, 0, sizeof(in));
+        memset(tiles, NT_TILE_FLOOR, sizeof(tiles));
+        nt_game_init(&g_game, 0x6A33u);
+        nt_game_set_level(&g_game, tiles, 32u, 32u, 16u, 16u);
+        assert(nt_game_apply_mutation_direct(&g_game, NT_MUT_GAMMA_GUTS));
+        pl = nt_entity_get(&g_game.entities, g_game.player);
+        assert(pl);
+        hp = pl->hp;
+        assert(nt_game_spawn_enemy(&g_game, "BigMaggot", pl->x, pl->y, 5u));
+        for (i = 0u; i < NT_GAME_ENEMY_CAPACITY; ++i)
+            if (g_game.enemy_used[i]) nt_entity_get(&g_game.entities, g_game.enemy_storage[i].entity)->hp = k ? 40 : 10;
+        for (t = 0u; t < 3u; ++t) nt_game_step(&g_game, in);
+        pl = nt_entity_get(&g_game.entities, g_game.player);
+        if (k) assert(pl->hp < hp);
+        else assert(pl->hp == hp);
+    }
+}
+
+/* SnowBotCar/Destroy_0.gml: the car it carries stays behind when it dies. */
+static void test_snowbot_car_drops_car(void)
+{
+    static uint8_t tiles[32u * 32u];
+    NtGameInput in;
+    size_t i;
+    memset(&in, 0, sizeof(in));
+    memset(tiles, NT_TILE_FLOOR, sizeof(tiles));
+    nt_game_init(&g_game, 0x6A34u);
+    nt_game_set_level(&g_game, tiles, 32u, 32u, 16u, 16u);
+    assert(nt_game_spawn_enemy(&g_game, "SnowBotCar", 100.0f, 100.0f, 5u));
+    for (i = 0u; i < NT_GAME_ENEMY_CAPACITY; ++i)
+        if (g_game.enemy_used[i])
+            (void)nt_game_damage_enemy(&g_game, g_game.enemy_storage[i].entity, 999.0f, 0.0f, 0.0f);
+    nt_game_step(&g_game, in);
+    assert(g_game.car_drop_count == 1u);
+}
+
+/* HostileHorror/Destroy_0.gml unlocks Horror; Other_10 shoots with its own 90 rads, from the body. */
+static void test_hostile_horror_shoots_and_unlocks(void)
+{
+    static uint8_t tiles[64u * 64u];
+    NtGameInput in;
+    size_t i, n = SIZE_MAX;
+    unsigned tick, shots = 0u;
+    memset(&in, 0, sizeof(in));
+    memset(tiles, NT_TILE_FLOOR, sizeof(tiles));
+    nt_game_init(&g_game, 0x4021u);
+    nt_game_set_level(&g_game, tiles, 64u, 64u, 16u, 16u);
+    assert(nt_game_spawn_enemy(&g_game, "HostileHorror", nt_game_player(&g_game)->x + 90.0f,
+        nt_game_player(&g_game)->y, 5u));
+    for (i = 0u; i < NT_GAME_ENEMY_CAPACITY; ++i)
+        if (g_game.enemy_used[i]) n = i;
+    assert(n != SIZE_MAX && g_game.enemy_storage[n].extra_raddrop == 90u);
+    for (tick = 0u; tick < 600u && !shots; ++tick) {
+        nt_game_step(&g_game, in);
+        for (i = 0u; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
+            if (g_game.projectile_pool.used[i] &&
+                g_game.projectile_storage[i].hostile == NT_FOE_SHOT_HORROR_BULLET) ++shots;
+    }
+    assert(shots && g_game.enemy_storage[n].extra_raddrop < 90u);
+    assert(!(g_game.events.bosses & (1u << NT_BOSS_HOSTILE_HORROR)));
+    (void)nt_game_damage_enemy(&g_game, g_game.enemy_storage[n].entity, 999.0f, 0.0f, 0.0f);
+    nt_game_step(&g_game, in);
+    assert(g_game.events.bosses & (1u << NT_BOSS_HOSTILE_HORROR));
+}
+
+/* Ultras that depend on the level: Personal Guard, Anomaly and Determination. */
+static void test_level_ultras(void)
+{
+    static uint8_t tiles[64u * 64u];
+    NtGameInput in;
+    size_t i;
+    unsigned n = 0u, t;
+    memset(&in, 0, sizeof(in));
+    memset(tiles, NT_TILE_FLOOR, sizeof(tiles));
+    nt_game_init(&g_game, 0x0171u);
+    nt_game_set_character(&g_game, 10u);
+    assert(nt_game_debug_set_ultra(&g_game, 1u));
+    nt_game_on_level_advance(&g_game, 1u, 2u);
+    nt_game_set_level(&g_game, tiles, 64u, 64u, 16u, 16u); /* wipes the allies */
+    nt_game_level_arrival(&g_game, 2u);
+    for (i = 0u; i < NT_GAME_ALLY_CAPACITY; ++i) if (g_game.allies[i].active) { ++n; assert(g_game.allies[i].hp == 30); }
+    assert(n == 2u);
+
+    nt_game_init(&g_game, 0x0172u);
+    nt_game_set_character(&g_game, 11u);
+    nt_game_set_level(&g_game, tiles, 64u, 64u, 16u, 16u);
+    for (i = 0u; i < 6u; ++i) assert(nt_game_spawn_enemy(&g_game, "Bandit", 1500.0f, 1000.0f + 60.0f * (float)i, 5u));
+    for (t = 0u; t < 40u; ++t) nt_game_step(&g_game, in);
+    assert(nt_game_logical_enemies(&g_game) == 6u);
+    assert(nt_game_debug_set_ultra(&g_game, 2u));
+    for (t = 0u; t < 40u; ++t) nt_game_step(&g_game, in);
+    assert(nt_game_logical_enemies(&g_game) == 0u); /* 24 HP in all */
+
+    nt_game_init(&g_game, 0x0173u);
+    nt_game_set_character(&g_game, 9u);
+    nt_game_set_level(&g_game, tiles, 64u, 64u, 16u, 16u);
+    assert(nt_game_debug_set_ultra(&g_game, 2u));
+    in.ability_pressed = in.ability_held = true;
+    nt_game_step(&g_game, in);
+    in.ability_pressed = in.ability_held = false;
+    assert(g_game.players[0].unarmed && !nt_game_current_weapon(&g_game));
+    for (t = 0u; t < 62u; ++t) nt_game_step(&g_game, in);
+    assert(!g_game.players[0].unarmed && nt_game_current_weapon(&g_game));
+}
+
+/* --- Mutations and abilities that did not match the original (2026-12-25) --- */
+
+static NtEntity *fresh(uint8_t race, uint32_t seed)
+{
+    make_open_room();
+    nt_game_init(&g_game, seed);
+    nt_game_set_level(&g_game, g_tiles, 16u, 16u, 8u, 8u);
+    if (race) nt_game_set_character(&g_game, race);
+    return nt_entity_get(&g_game.entities, g_game.player);
+}
+
+static float bandit_shot_speed(bool euphoria)
+{
+    NtGameInput inp = {0};
+    const NtEntity *pl = fresh(0u, 0xE0F0u);
+    int t;
+    size_t i;
+    if (euphoria) assert(nt_game_apply_mutation_direct(&g_game, NT_MUT_EUPHORIA));
+    g_game.debug_run_godmode = 1u;
+    assert(nt_game_spawn_enemy(&g_game, "Bandit", pl->x + 90.0f, pl->y, 0x11u));
+    for (t = 0; t < 600; ++t) {
+        nt_game_step(&g_game, inp);
+        for (i = 0u; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
+            if (g_game.projectile_used[i] && g_game.projectile_storage[i].hostile)
+                return hypotf(g_game.projectile_storage[i].vx, g_game.projectile_storage[i].vy);
+    }
+    return 0.0f;
+}
+
+static void test_euphoria_slows_common_enemies(void)
+{
+    const float plain = bandit_shot_speed(false), slow = bandit_shot_speed(true);
+    assert(plain > 1.0f);
+    assert(fabsf(slow - plain * 0.8f) < 0.15f);
+}
+
+static void test_scarier_face_rounds_down_and_reaches_bosses(void)
+{
+    NtHandle h;
+    int32_t hp;
+    (void)fresh(0u, 0x5CA1u);
+    h = nt_game_spawn_boss(&g_game, NT_BOSS_BANDIT, 200.0f, 200.0f, 0u);
+    hp = g_game.boss_storage[h.index].max_hp;
+    (void)fresh(0u, 0x5CA1u);
+    assert(nt_game_apply_mutation_direct(&g_game, NT_MUT_SCARIER_FACE));
+    assert(nt_game_spawn_enemy(&g_game, "Bandit", 200.0f, 200.0f, 1u));
+    assert(g_game.enemy_storage[0].max_hp == 3.0f);
+    assert(nt_game_spawn_enemy(&g_game, "Maggot", 240.0f, 200.0f, 1u));
+    assert(g_game.enemy_storage[1].max_hp == 1.0f);
+    h = nt_game_spawn_boss(&g_game, NT_BOSS_BANDIT, 200.0f, 200.0f, 0u);
+    assert(g_game.boss_storage[h.index].hp == (int32_t)floorf((float)hp * 0.8f));
+}
+
+/* Wiki: the base odds x 2.10 (35% -> 73.5% for a Maggot Nest). */
+static unsigned weapon_drops(bool heavy, unsigned rolls)
+{
+    unsigned n, found = 0u;
+    size_t i;
+    for (n = 0u; n < rolls; ++n) {
+        const NtEntity *pl = fresh(0u, 0x4EA0u);
+        if (heavy) g_game.mutations[NT_MUT_HEAVY_HEART] = 1u;
+        (void)nt_game_spawn_enemy_drop(&g_game, "MaggotSpawn", pl->x + 60.0f, pl->y, n * 7919u + 13u);
+        for (i = 0u; i < NT_GAME_PICKUP_CAPACITY; ++i)
+            if (g_game.pickup_used[i] && g_game.pickup_storage[i].type == NT_PICKUP_WEAPON) { ++found; break; }
+    }
+    return found;
+}
+
+static void test_heavy_heart_odds_and_single_offer(void)
+{
+    const float ratio = (float)weapon_drops(true, 3000u) / (float)weapon_drops(false, 3000u);
+    assert(ratio > 1.9f && ratio < 2.3f);
+    (void)fresh(0u, 0x4EA1u);
+    g_game.heavyheart_count = 3u;
+    g_game.skillpoints = 1u;
+    assert(nt_game_begin_mutation_screen(&g_game));
+    assert(g_game.mutation_offers[0] == NT_MUT_HEAVY_HEART);
+    assert(nt_game_select_mutation_offer(&g_game, 1u)); /* passed over: it does not come back */
+    g_game.skillpoints = 1u;
+    assert(nt_game_begin_mutation_screen(&g_game));
+    assert(g_game.mutation_offers[0] != NT_MUT_HEAVY_HEART);
+}
+
+static void test_back_muscle_and_last_wish(void)
+{
+    NtGameInput inp = {0};
+    NtEntity *pl = fresh(0u, 0xBAC0u);
+    int t;
+    assert(nt_game_apply_mutation_direct(&g_game, NT_MUT_BACK_MUSCLE));
+    g_game.ammo[1] = 400u;
+    assert(nt_game_add_pickup(&g_game, NT_PICKUP_AMMO, pl->x, pl->y, 32.0f, 0u, 32));
+    for (t = 0; t < 10; ++t) nt_game_step(&g_game, inp);
+    assert(g_game.ammo[1] >= 400u); /* a pack used to bring it back to 255 */
+
+    (void)fresh(NT_RACE_ROGUE, 0x1A57u);
+    g_game.players[0].rogue_ammo = 0u;
+    assert(nt_game_apply_mutation_direct(&g_game, NT_MUT_LAST_WISH));
+    assert(g_game.players[0].rogue_ammo == g_game.players[0].rogue_ammo_max);
+
+    (void)fresh(NT_RACE_CHICKEN, 0x1A58u);
+    {
+        const float full = g_game.player_max_hp;
+        g_game.players[0].headloses = 2u;
+        g_game.players[0].max_hp = (uint8_t)(g_game.players[0].max_hp - 2u);
+        g_game.player_max_hp -= 2.0f;
+        assert(nt_game_apply_mutation_direct(&g_game, NT_MUT_LAST_WISH));
+        assert(g_game.player_max_hp == full && g_game.players[0].headloses == 0u);
+    }
+}
+
+static NtGameBoss *boss_near(uint8_t race, uint8_t id, float dx, uint32_t seed)
+{
+    const NtEntity *pl = fresh(race, seed);
+    const NtHandle h = nt_game_spawn_boss(&g_game, id, pl->x + dx, pl->y, 0u);
+    assert(h.index != UINT16_MAX);
+    g_game.debug_run_godmode = 1u;
+    return &g_game.boss_storage[h.index];
+}
+
+static void test_mutations_reach_bosses(void)
+{
+    NtGameBoss *b = boss_near(0u, NT_BOSS_HYPER_CRYSTAL, 80.0f, 0xB055u);
+    const int32_t hp = b->hp;
+    g_game.debug_run_godmode = 0u;
+    assert(nt_game_apply_mutation_direct(&g_game, NT_MUT_SHARP_TEETH));
+    assert(nt_game_damage_player(&g_game, 2.0f, 0.0f));
+    assert(b->hp == hp - 4);
+    /* the kill pays like any other */
+    assert(nt_game_apply_mutation_direct(&g_game, NT_MUT_TRIGGER_FINGERS));
+    g_game.reload_frames = 100u;
+    g_game.secondary_reload_frames = 50u;
+    assert(nt_game_damage_boss(&g_game, (size_t)(b - g_game.boss_storage), 100000.0f));
+    assert(g_game.reload_frames == 60u && g_game.secondary_reload_frames == 30u);
+}
+
+static void test_abilities_reach_bosses(void)
+{
+    NtGameInput inp = {0};
+    NtGameBoss *b;
+    NtEntity *pl;
+    int t;
+    /* Melting: the body of a boss blows up, once. */
+    b = boss_near(NT_RACE_MELTING, NT_BOSS_BANDIT, 80.0f, 0xAB01u);
+    pl = nt_entity_get(&g_game.entities, g_game.player);
+    assert(nt_game_damage_boss(&g_game, (size_t)(b - g_game.boss_storage), 100000.0f));
+    assert(nt_game_spawn_enemy(&g_game, "Guardian", pl->x - 150.0f, pl->y - 90.0f, 3u));
+    for (t = 0; t < 60; ++t) nt_game_step(&g_game, inp);
+    assert(b->active && b->dead);
+    inp.ability_pressed = true;
+    nt_game_step(&g_game, inp);
+    assert(!b->active);
+    /* Eyes pulls them in. */
+    inp.ability_pressed = false;
+    b = boss_near(NT_RACE_EYES, NT_BOSS_TECHNOMANCER, 100.0f, 0xAB02u);
+    {
+        const float x0 = b->x;
+        inp.ability_held = true;
+        for (t = 0; t < 20; ++t) nt_game_step(&g_game, inp);
+        assert(b->x < x0 - 10.0f);
+    }
+    inp.ability_held = false;
+    /* Plant with Throne Butt finishes off a snared boss at a third of its health. */
+    b = boss_near(NT_RACE_PLANT, NT_BOSS_TECHNOMANCER, 90.0f, 0xAB03u);
+    assert(nt_game_apply_mutation_direct(&g_game, NT_MUT_THRONE_BUTT));
+    g_game.snares[0].active = g_game.snares[0].bloomed = 1u;
+    g_game.snares[0].x = b->x; g_game.snares[0].y = b->y;
+    nt_game_step(&g_game, inp);
+    assert(!b->dead);
+    b->hp = (int32_t)((float)b->max_hp * 0.3f);
+    nt_game_step(&g_game, inp);
+    assert(b->dead);
+}
+
+/* Wiki: a snare in its path stops the van, which still opens its doors. */
+static void test_snare_stops_the_van(void)
+{
+    NtGameInput inp = {0};
+    NtGameBoss *b = boss_near(0u, NT_BOSS_VAN, -80.0f, 0x7A11u);
+    float x0;
+    int t;
+    g_game.snares[0].active = g_game.snares[0].bloomed = 1u;
+    g_game.snares[0].x = b->x; g_game.snares[0].y = b->y;
+    x0 = b->x;
+    for (t = 0; t < 70; ++t) nt_game_step(&g_game, inp);
+    assert(b->x == x0 && b->phase >= 2u);
+}
+
+static void test_open_mind_adds_two_chests(void)
+{
+    static uint8_t flags[16u * 16u];
+    unsigned seed, with = 0u, without = 0u, pass;
+    for (pass = 0u; pass < 2u; ++pass)
+        for (seed = 1u; seed <= 40u; ++seed) {
+            size_t i;
+            (void)fresh(0u, 0x09E0u + seed);
+            if (pass) assert(nt_game_apply_mutation_direct(&g_game, NT_MUT_OPEN_MIND));
+            for (i = 0u; i < 256u; ++i) flags[i] = g_tiles[i] == NT_TILE_FLOOR ? (uint8_t)NT_CANDIDATE_CHEST : 0u;
+            (void)nt_game_spawn_level_chests(&g_game, flags, 256u, 1u, 1u, 3u, 0u, seed);
+            for (i = 0u; i < NT_GAME_PICKUP_CAPACITY; ++i)
+                if (g_game.pickup_used[i] && g_game.pickup_storage[i].active) ++*(pass ? &with : &without);
+            for (i = 0u; i < NT_GAME_ENEMY_CAPACITY; ++i)
+                if (g_game.enemy_used[i]) ++*(pass ? &with : &without);
+        }
+    assert(with == without + 80u);
+}
+
+/* Twelve vans in one level: the wrecks make room, and a boss still fits afterwards. */
+static void test_many_vans_fit(void)
+{
+    NtGameInput inp = {0};
+    unsigned n, lit = 0u;
+    int t;
+    size_t i;
+    const NtEntity *pl = fresh(0u, 0x7A12u);
+    g_game.debug_run_godmode = 1u;
+    for (n = 0u; n < 12u; ++n) {
+        const NtHandle h = nt_game_spawn_boss(&g_game, NT_BOSS_VAN, pl->x + 60.0f, pl->y, 3u);
+        assert(h.index != UINT16_MAX);
+        assert(nt_game_damage_boss(&g_game, h.index, 100000.0f));
+        for (t = 0; t < 100; ++t) nt_game_step(&g_game, inp);
+    }
+    assert(nt_game_spawn_boss(&g_game, NT_BOSS_BANDIT, pl->x + 60.0f, pl->y, 0u).index != UINT16_MAX);
+    /* BlueFlame/Create_0.gml: 300 to 420 ticks, so the last vans are still burning. */
+    for (i = 0u; i < NT_GAME_BLUE_FLAME_CAPACITY; ++i)
+        lit += g_game.blue_flames[i].age < g_game.blue_flames[i].life ? 1u : 0u;
+    assert(lit >= 14u && lit <= 35u);
+}
+
+static void test_fish_leaves_a_trail(void)
+{
+    NtGameInput inp = {0};
+    size_t i;
+    unsigned boost = 0u, dust = 0u;
+    int t;
+    (void)fresh(NT_RACE_FISH, 0xF154u);
+    assert(nt_game_apply_mutation_direct(&g_game, NT_MUT_THRONE_BUTT));
+    inp.move_x = 1.0f;
+    inp.ability_pressed = inp.ability_held = true;
+    for (t = 0; t < 8; ++t) { nt_game_step(&g_game, inp); inp.ability_pressed = false; }
+    for (i = 0u; i < NT_GAME_DECOR_CAPACITY; ++i) {
+        const NtGameShell *s = &g_game.decor_storage[i];
+        if (s->age_frames >= s->life_frames) continue;
+        boost += s->bullet_hit == NT_FX_FISH_BOOST;
+        dust += s->bullet_hit == NT_FX_DUST;
+    }
+    assert(boost >= 6u && dust <= 1u);
+}
+
 int main(void)
 {
+    test_many_vans_fit();
+    test_fish_leaves_a_trail();
+    test_euphoria_slows_common_enemies();
+    test_scarier_face_rounds_down_and_reaches_bosses();
+    test_heavy_heart_odds_and_single_offer();
+    test_back_muscle_and_last_wish();
+    test_mutations_reach_bosses();
+    test_abilities_reach_bosses();
+    test_snare_stops_the_van();
+    test_open_mind_adds_two_chests();
+    test_level_ultras();
+    test_hostile_horror_shoots_and_unlocks();
+    test_snowbot_car_drops_car();
+    test_gamma_guts_contact();
     test_stuck_bolt_preserves_impact_angle();
     test_rads_spawn_attract_pickup_and_levels();
     test_mutation_offers_determinism_heavy_heart_and_atlas();

@@ -87,10 +87,55 @@ static void test_json(void)
     memset(&run, 0, sizeof(run));
     run.kind = NT_RANK_WEEKLY; run.race = 8u; run.skin = 1u; run.area = 5u; run.subarea = 3u; run.loops = 1u; run.kills = 77u;
     strcpy(run.period, "2026-W52");
-    assert(nt_rank_build_submit(body, sizeof(body), &s, "XANNY", &run) > 0u);
+    assert(nt_rank_build_submit(body, sizeof(body), &s, "XANNY", &run, NULL) > 0u);
     assert(strcmp(body, "{\"kind\":\"weekly\",\"period\":\"2026-W52\",\"uid\":\"0000000100000002\",\"name\":\"XANNY\","
         "\"race\":8,\"skin\":1,\"area\":5,\"subarea\":3,\"loops\":1,\"kills\":77}") == 0);
-    assert(nt_rank_build_submit(body, 20u, &s, "XANNY", &run) == 0u); /* too small: nothing written as valid */
+    assert(nt_rank_build_submit(body, 20u, &s, "XANNY", &run, NULL) == 0u); /* too small: nothing written as valid */
+}
+
+static void test_extras(void)
+{
+    NtRankSave s, r;
+    NtRankResult run;
+    NtRankLabels labels;
+    uint8_t buf[NT_RANK_SAVE_BYTES];
+    char body[1536];
+    size_t n;
+    unsigned i;
+    nt_rank_save_default(&s);
+    nt_rank_make_uid(s.uid, 1u, 2u);
+    s.pending.pending = 1u; s.pending.kind = NT_RANK_DAILY; s.pending.kills = 9u;
+    strcpy(s.pending.period, "2026-12-24");
+    /* a save from an older build: nothing past the record */
+    assert(nt_rank_save_encode(&s, buf, sizeof(buf)) == NT_RANK_SAVE_BYTES);
+    for (i = 76u; i < NT_RANK_SAVE_BYTES; ++i) assert(buf[i] == 0u);
+    assert(nt_rank_save_decode(&r, buf, sizeof(buf)) && !r.pending.has_extra && r.pending.kills == 9u);
+    s.pending.has_extra = true;
+    s.pending.weps[0] = 39u; s.pending.weps[1] = 301u; s.pending.muts = 0x10000005u;
+    s.pending.ultra = 2u; s.pending.crown = 13u; s.pending.seconds = 754u;
+    assert(nt_rank_save_encode(&s, buf, sizeof(buf)) == NT_RANK_SAVE_BYTES);
+    assert(nt_rank_save_decode(&r, buf, sizeof(buf)) && r.pending.has_extra);
+    assert(r.pending.weps[0] == 39u && r.pending.weps[1] == 301u && r.pending.muts == 0x10000005u);
+    assert(r.pending.ultra == 2u && r.pending.crown == 13u && r.pending.seconds == 754u);
+    buf[80] ^= 1u; /* damaged extras: the run itself survives */
+    assert(nt_rank_save_decode(&r, buf, sizeof(buf)) && !r.pending.has_extra && r.pending.kills == 9u);
+    /* body */
+    memset(&labels, 0, sizeof(labels));
+    labels.weps[0] = "Screwdriver"; labels.weps[1] = NULL;
+    labels.muts[0] = "Rhino \"Skin\"!"; labels.muts[1] = "BOLT MARROW"; labels.mut_count = 2u;
+    labels.crown = "Crown of Guns";
+    run = s.pending;
+    assert(nt_rank_build_submit(body, sizeof(body), &s, "XANNY", &run, &labels) == strlen(body));
+    assert(strstr(body, "\"kills\":9,\"weps\":[\"SCREWDRIVER\"],\"muts\":[\"RHINO SKIN\",\"BOLT MARROW\"],"
+        "\"crown\":\"CROWN OF GUNS\",\"time\":754}"));
+    /* the fullest possible body fits the server's 2048 bytes and our buffer */
+    for (i = 0u; i < NT_RANK_MUT_LABELS; ++i) labels.muts[i] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    labels.mut_count = NT_RANK_MUT_LABELS;
+    labels.weps[0] = labels.weps[1] = labels.crown = labels.muts[0];
+    run.kills = 30000u; run.seconds = 359999u;
+    n = nt_rank_build_submit(body, sizeof(body), &s, "ABCDEFGHIJKLMNO", &run, &labels);
+    assert(n > 0u && n < sizeof(body) && body[n - 1u] == '}');
+    assert(nt_rank_build_submit(body, n, &s, "ABCDEFGHIJKLMNO", &run, &labels) == 0u);
 }
 
 int main(void)
@@ -98,6 +143,7 @@ int main(void)
     test_names();
     test_save();
     test_json();
+    test_extras();
     printf("test_ranking: all checks passed\n");
     return 0;
 }

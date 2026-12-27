@@ -1,4 +1,4 @@
-﻿const fs = require("fs");
+const fs = require("fs");
 const path = require("node:path");
 const assert = require("node:assert");
 const project = require("./project.js");
@@ -11,6 +11,10 @@ const AUDIO_FLAG_IS_EMBEDDED = 0x1;
 const AUDIO_FLAG_IS_COMPRESSED = 0x2;
 const AUDIO_FLAG_IS_DECOMPRESSED_ON_LOAD = 0x3;
 const AUDIO_FLAG_IS_REGULAR = 0x64;
+
+const AUDIOGROUP_DEFAULT = 0;
+const AUDIOGROUP_AMBIENT = 1;
+const AUDIOGROUP_MUSIC = 2;
 
 const gameInstallationDirectory = project.locateSteamLibraryGameAssets("Nuclear Throne");
 
@@ -32,9 +36,9 @@ function processSoundImport(doExtractSounds) {
             let flags = wad.readUint32(pos += 4);
             let unknown = wad.readRefSTRG(pos += 4);
             let soundPath = wad.readRefSTRG(pos += 4);
-            
+            let audiogroupId = wad.readUint32(pos += 16);
             soundInformation[soundIndex] = {
-                name, flags, soundPath
+                name, flags, soundPath, audiogroupId
             };
         }
         return soundInformation;
@@ -92,6 +96,14 @@ function processSoundImport(doExtractSounds) {
 
     const ignoredSounds = [ "sndMutRecycleGland2", "sndPlantPower" ];
 
+    function resolveExternalSoundPath(soundPath) {
+        const directPath = gameInstallationDirectory + soundPath;
+        if (fs.existsSync(directPath)) return directPath;
+        const lowerPath = gameInstallationDirectory + soundPath.toLowerCase();
+        if (fs.existsSync(lowerPath)) return lowerPath;
+        return null;
+    }
+
     // perform import
     for(let soundIndex = 0; soundIndex < soundCount; ++soundIndex) {
         // not-so-fancy progress bar
@@ -107,17 +119,17 @@ function processSoundImport(doExtractSounds) {
         }
 
         const soundInfo = soundInformation[soundIndex];
-        const isExternal = soundInfo.flags === AUDIO_FLAG_IS_REGULAR;
+        const isExternal = !((soundInfo.flags & AUDIO_FLAG_IS_EMBEDDED) || (soundInfo.flags & AUDIO_FLAG_IS_COMPRESSED));
+        if (!isExternal && soundInfo.audiogroupId != AUDIOGROUP_DEFAULT) continue;
+
         const soundName = soundInfo.name;
         let soundFileName, bufferInfo;
 
         if (!isExternal) {
             bufferInfo = soundBuffers[soundBufferIndex ++];
-            // Some WADs contain SOND entries with no corresponding AUDO data.
-            // Keep the index in sync, but preserve the existing project resource.
-            if (!bufferInfo || !bufferInfo.data || bufferInfo.data.length === 0) {
-                console.warn(`\nSkipping sound ${soundName}: no embedded audio data (SOND index ${soundIndex}, AUDO index ${soundBufferIndex - 1}).`);
-                continue;
+            if (!bufferInfo) {
+                assert.ok(soundBuffers.length > soundBufferIndex, `soundBufferIndex (idx=${soundBufferIndex}) has overrun the soundBuffers (len=${soundBuffers.length}) list.`);
+                assert.ok(false, `Unreachable (idx=${soundBufferIndex}, len=${soundBuffers.length})`);
             }
             soundFileName = soundName + (bufferInfo.isRIFF ? ".wav" : ".ogg");
         }
@@ -130,8 +142,8 @@ function processSoundImport(doExtractSounds) {
             if (!fs.existsSync("dumped_sounds")) fs.mkdirSync("dumped_sounds");
 
             if (isExternal) {
-                const externalSoundPath = gameInstallationDirectory + soundInfo.soundPath;
-                assert.ok(fs.existsSync(externalSoundPath), "Couldn't find external sound file" + externalSoundPath);
+                const externalSoundPath = resolveExternalSoundPath(soundInfo.soundPath);
+                assert.ok(externalSoundPath !== null, "Couldn't find external sound file " + gameInstallationDirectory + soundInfo.soundPath);
                 fs.copyFileSync(externalSoundPath, "dumped_sounds/" + soundFileName);
             }
             else {
@@ -187,17 +199,9 @@ function processSoundImport(doExtractSounds) {
             
             // copy the files from the game
             if (isExternal) {
-                const externalSoundPath = gameInstallationDirectory + soundInfo.soundPath;
-                const externalSoundPathLower = gameInstallationDirectory + soundInfo.soundPath.toLowerCase();
-
-                if (fs.existsSync(externalSoundPath)) {
-                    fs.copyFileSync(externalSoundPath, importingTo);
-                }
-                else if (fs.existsSync(externalSoundPathLower)) {
-                    fs.copyFileSync(externalSoundPathLower, importingTo);
-                }
-                else assert.ok(false, "Couldn't find external sound file" + externalSoundPath);
-
+                const externalSoundPath = resolveExternalSoundPath(soundInfo.soundPath);
+                assert.ok(externalSoundPath !== null, "Couldn't find external sound file " + gameInstallationDirectory + soundInfo.soundPath + ". Flags: " + soundInfo.flags);
+                fs.copyFileSync(externalSoundPath, importingTo);
                 continue;
             }
 

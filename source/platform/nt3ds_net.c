@@ -16,7 +16,7 @@ static httpcContext s_ctx;
 static volatile int s_ctx_open;
 static bool s_post;
 static char s_url[160];
-static char s_post_body[512];
+static char s_post_body[2048]; /* the server's limit */
 static char s_body[NT_NET_BODY_MAX];
 static bool s_running;
 

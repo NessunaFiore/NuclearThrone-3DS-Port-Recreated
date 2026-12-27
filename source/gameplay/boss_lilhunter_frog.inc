@@ -26,7 +26,7 @@ static void lilhunter_ring(NtGame *game, NtGameBoss *b)
     for (k = 1u; k <= 80u; ++k) { /* TrapFire with sprFireLilHunter */
         const float a = a0 + (float)k * 4.5f, r = a * NT_PI / 180.0f;
         (void)queue_hostile_projectile(game, b->x + cosf(r) * 12.0f, b->y - sinf(r) * 12.0f, a,
-            rng_range(&game->rng, 2.0f, 2.2f), 1.0f, 27u);
+            rng_range(&game->rng, 2.0f, 2.2f), 1.0f, NT_FOE_SHOT_BLUE_FIRE);
     }
 }
 
@@ -120,7 +120,7 @@ static void update_boss_lilhunter(NtGame *game, NtGameBoss *b, const NtEntity *p
                         emit_sfx(game, NT_SND_sndLilHunterSniper, NT_SFX_PLAY);
                         for (k = 0u; k < 10u + b->loops * 2u; ++k)
                             (void)queue_hostile_projectile(game, b->x, b->y, b->aim_deg,
-                                rng_range(&game->rng, 7.0f, 13.0f), 3.0f, 3u);
+                                rng_range(&game->rng, 7.0f, 13.0f), 3.0f, NT_FOE_SHOT_BULLET1);
                     }
                 } else {
                     lilhunter_move(b, away, 0.4f);
@@ -254,15 +254,20 @@ static void update_boss_frog_queen(NtGame *game, NtGameBoss *b, const NtEntity *
     if (b->fire_ticks > 0u) --b->fire_ticks;
     if (b->alarm1 > 0u && --b->alarm1 == 0u) {
         b->alarm1 = (uint16_t)(30u + nt_rng_bounded(&game->rng, 20u));
-        b->walk_ticks = 0u;
-        if (pl) {
+        if (pl && !b->ammo) { /* FrogQueen/Alarm_1: nothing else while eggs are due */
+            b->walk_ticks = 0u;
             const bool los = !enemy_line_blocked(game, b->x, b->y, pl->x, pl->y);
             b->move_dir = los ? (tdir + rng_range(&game->rng, -10.0f, 10.0f)) : rng_range(&game->rng, 0.0f, 360.0f);
             if (nt_rng_bounded(&game->rng, 4u) == 0u) {
-                b->alarm2 = 10u;
+                b->alarm2 = 15u; /* 6 frames of sprFrogQueenFire at 0.4 */
+                b->fire_ticks = 16u;
             } else {
                 b->walk_ticks = 50u;
                 if ((nt_rng_bounded(&game->rng, 3u) == 0u && los) || dist < 160.0f) {
+                    /* FrogQueen/Alarm_1: presented when seen (320x240 view) or first hurt, not at level start. */
+                    if (!b->intro_done && b->loops == 1u && ((fabsf(b->x - pl->x) < 160.0f &&
+                        fabsf(b->y - pl->y) < 120.0f) || (float)b->hp < (float)b->max_hp * 0.95f))
+                        b->intro_done = 1u;
                     b->walk_ticks += 30u;
                     b->alarm1 = b->walk_ticks;
                     b->ammo = (uint16_t)(2u + b->loops);
@@ -287,16 +292,18 @@ static void update_boss_frog_queen(NtGame *game, NtGameBoss *b, const NtEntity *
                 static const uint16_t lay[3] = {NT_SND_sndFrogEggSpawn1, NT_SND_sndFrogEggSpawn2,
                     NT_SND_sndFrogEggSpawn3};
                 emit_sfx(game, lay[nt_rng_bounded(&game->rng, 3u)], NT_SFX_PLAY);
-                --b->ammo;
             }
-            if (b->ammo > 0u) b->alarm2 = 10u;
+            if (--b->ammo > 0u) b->alarm2 = 10u;
         } else if (pl) {
-            /* MomProjectile -> ToxicGas (speed 4, +-30 deg) */
+            /* MomProjectile -> ToxicGas (speed 4, straight at you) */
             (void)queue_hostile_projectile(game, b->x, b->y,
-                tdir + rng_range(&game->rng, -30.0f, 30.0f), 4.0f, 5.0f, 28u);
+                tdir, 4.0f, 5.0f, NT_FOE_SHOT_MOM_BALL);
             emit_sfx(game, NT_SND_sndBallMamaFire, NT_SFX_PLAY);
-            b->fire_ticks = 14u;
         }
+    }
+    if (b->fire_ticks > 0u) { /* she stands still while she spits */
+        b->walk_ticks = 0u;
+        b->vx = b->vy = 0.0f;
     }
     if (b->walk_ticks > 0u) {
         const float mrad = b->move_dir * NT_PI / 180.0f;

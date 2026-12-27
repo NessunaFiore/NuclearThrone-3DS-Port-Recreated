@@ -64,7 +64,59 @@ function cleanName(s) { // scrSendDailyData.gml cuts to 15; keep it plain ASCII 
 }
 const UID_RE = /^[0-9a-f]{16}$/;
 
-async function handleSubmit(req, env) {
+// ---- Discord (optional): each target is a webhook URL kept as a Worker secret; a missing one is skipped ----
+//   DISCORD_DAILY_ENTRIES, DISCORD_WEEKLY_ENTRIES: one message per accepted run
+//   DISCORD_DAILY_TOP, DISCORD_WEEKLY_TOP: the closing top 10, from the cron triggers
+const RACES = ["?", "Fish", "Crystal", "Eyes", "Melting", "Plant", "Y.V.", "Steroids", "Robot", "Chicken", "Rebel", "Horror", "Rogue"];
+function areaName(area, sub, loops) { // nt_area_map_name
+  const a = area === 106 ? `HQ${sub}` : area === 107 ? "$$$" : area > 100 ? `${area - 100}-?` : area === 100 ? "???" : `${area}-${sub}`;
+  return loops ? `${a} L${loops}` : a;
+}
+const clock = (s) => `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
+// Free text from the client: keep a harmless alphabet so it cannot format or link anything in Discord.
+const label = (s) => (typeof s === "string" ? s.replace(/[^A-Za-z0-9 .\-]/g, "").trim().slice(0, 24) : "");
+const labels = (v, max) => (Array.isArray(v) ? v.slice(0, max).map(label).filter(Boolean) : []);
+const dmy = (id) => id.split("-").reverse().join("."); // 2026-12-24 -> 24.12.2026
+
+async function post(url, username, embed) {
+  if (!url) return;
+  try {
+    await fetch(url, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username, embeds: [embed], allowed_mentions: { parse: [] } }),
+    });
+  } catch { /* Discord being down must not touch the ranking */ }
+}
+
+function entryEmbed(run) {
+  const lines = [`**${areaName(run.area, run.subarea, run.loops)}**\u2003\u2003\u{1F480} **${run.kills}**`,
+    `${RACES[run.race]}${run.skin ? " (B)" : ""}`];
+  if (run.weps.length) lines.push(`\n**Weapons:**\n${run.weps.join(", ")}`);
+  if (run.muts.length) lines.push(`**Muts:**\n${run.muts.join(", ")}`);
+  if (run.crown) lines.push(`**Crown:** ${run.crown}`);
+  if (run.time !== null) lines.push(`**Time:** ${clock(run.time)}`);
+  return { title: run.name, description: lines.join("\n"), color: run.kind === "daily" ? 0x0a3cff : 0x8a3cff };
+}
+
+async function postTop(env, kind) {
+  const url = kind === "daily" ? env.DISCORD_DAILY_TOP : env.DISCORD_WEEKLY_TOP;
+  if (!url) return;
+  const period = previousPeriodId(kind); // the cron runs just after the period closed
+  const rows = await env.DB.prepare(
+    "SELECT name,race,area,subarea,loops,kills FROM runs WHERE kind=? AND period=? ORDER BY kills DESC, created ASC LIMIT 10")
+    .bind(kind, period).all();
+  const total = await env.DB.prepare("SELECT COUNT(*) AS n FROM runs WHERE kind=? AND period=?").bind(kind, period).first();
+  if (!rows.results.length) return;
+  const place = (i) => `${i + 1}${["st", "nd", "rd"][i] || "th"}.`;
+  const text = rows.results.map((r, i) =>
+    `**${place(i)} ${r.name.replace(/_/g, "\\_")}** \u00b7 ${RACES[r.race]}\n\u2003\u{1F480} ${r.kills}\u2003\u{1F300} ${areaName(r.area, r.subarea, r.loops)}`);
+  await post(url, "Nuclear Throne 3DS", {
+    title: `${kind === "daily" ? "Daily" : "Weekly"} Leaderboards ${kind === "daily" ? dmy(period) : period} (${total.n} entries)`,
+    description: text.join("\n\n"), color: 0x3a3a40,
+  });
+}
+
+async function handleSubmit(req, env, ctx) {
   let body;
   try { body = await req.json(); } catch { return err(400, "bad_json"); }
   const kind = body.kind;
@@ -80,18 +132,26 @@ async function handleSubmit(req, env) {
     return err(400, "bad_fields");
   // Plausibility (not proof): the weekly run must use the assigned character.
   if (kind === "weekly" && race !== weeklyLoadout(info.seed).char) return err(400, "wrong_loadout");
+  // Only shown in Discord, never stored: a client without them still ranks.
+  const extra = { weps: labels(body.weps, 2), muts: labels(body.muts, 32), crown: label(body.crown), time: intIn(body.time, 0, 359999) };
+  const announce = () => ctx.waitUntil(post(
+    kind === "daily" ? env.DISCORD_DAILY_ENTRIES : env.DISCORD_WEEKLY_ENTRIES,
+    kind === "daily" ? dmy(info.id) : `Week #${info.week} ${dmy(dayId(new Date()))}`,
+    entryEmbed({ kind, name, race, skin, area, subarea, loops, kills, ...extra })));
   const now = Math.floor(Date.now() / 1000);
   if (kind === "daily") { // one attempt per day
     const res = await env.DB.prepare(
       "INSERT INTO runs (kind,period,uid,name,race,skin,area,subarea,loops,kills,created) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(kind,period,uid) DO NOTHING")
       .bind(kind, info.id, body.uid, name, race, skin, area, subarea, loops, kills, now).run();
     if (!res.meta.changes) return err(409, "already_submitted");
+    announce();
   } else { // weekly: keep the best score
-    await env.DB.prepare(
+    const res = await env.DB.prepare(
       "INSERT INTO runs (kind,period,uid,name,race,skin,area,subarea,loops,kills,created) VALUES (?,?,?,?,?,?,?,?,?,?,?) " +
       "ON CONFLICT(kind,period,uid) DO UPDATE SET name=excluded.name,race=excluded.race,skin=excluded.skin,area=excluded.area," +
       "subarea=excluded.subarea,loops=excluded.loops,kills=excluded.kills,created=excluded.created WHERE excluded.kills>runs.kills")
       .bind(kind, info.id, body.uid, name, race, skin, area, subarea, loops, kills, now).run();
+    if (res.meta.changes) announce(); // only a new best is announced
   }
   return json({ ok: true });
 }
@@ -121,7 +181,11 @@ async function handleBoard(url, env) {
 }
 
 export default {
-  async fetch(req, env) {
+  // Cron triggers (Workers dashboard): "5 0 * * *" daily top, "10 0 * * MON" weekly top.
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(postTop(env, event.cron.endsWith("* * *") ? "daily" : "weekly"));
+  },
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     try {
       if (req.method === "GET" && url.pathname === "/v1/daily") {
@@ -134,8 +198,8 @@ export default {
       }
       if (req.method === "GET" && url.pathname === "/v1/board") return await handleBoard(url, env);
       if (req.method === "POST" && url.pathname === "/v1/submit") {
-        if (Number(req.headers.get("content-length") || 0) > 1024) return err(413, "too_big");
-        return await handleSubmit(req, env);
+        if (Number(req.headers.get("content-length") || 0) > 2048) return err(413, "too_big");
+        return await handleSubmit(req, env, ctx);
       }
       if (url.pathname === "/" || url.pathname === "/v1/ping") return json({ ok: true, service: "nt3ds-ranking" });
       return err(404, "not_found");

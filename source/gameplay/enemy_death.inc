@@ -148,33 +148,341 @@ static void kill_rewards(NtGame *game, void *arg)
             /* Trigger Fingers (enemy/Destroy_0.gml:76): kills cut current reload_frames by 40%! */
             if (nt_game_has_mutation(game, NT_MUT_TRIGGER_FINGERS) && game->reload_frames > 0u)
                 game->reload_frames = (uint16_t)(game->reload_frames * 0.6f);
+            if (nt_game_has_mutation(game, NT_MUT_TRIGGER_FINGERS) && game->secondary_reload_frames > 0u)
+                game->secondary_reload_frames = (uint16_t)(game->secondary_reload_frames * 0.6f);
             /* Lucky Shot (enemy/Destroy_0.gml:45): 10% chance to grant 1 pickup pack of random ammo */
             if (nt_game_has_mutation(game, NT_MUT_LUCKY_SHOT) && nt_rng_bounded(&game->rng, 10u) == 0u) {
                 const uint8_t at = (uint8_t)(1u + nt_rng_bounded(&game->rng, 5u));
                 const NtEntity *pl_ls = nt_entity_get_const(&game->entities, game->player);
                 grant_ammo_amount(game, at, nt_game_ammo_pickup_amount(game, at));
+                emit_sfx(game, NT_SND_sndLuckyShotProc, NT_SFX_PLAY);
                 if (pl_ls) spawn_player_fx(game, NT_PFX_LUCKY_SHOT, true, pl_ls->x, pl_ls->y, 7u);
             }
-            /* Bloodlust (enemy/Destroy_0.gml:62): incremental chance on kill to heal +1 HP */
+            /* Bloodlust (enemy/Destroy_0.gml:62): 1 kill in 15 heals 1 HP */
             if (nt_game_has_mutation(game, NT_MUT_BLOODLUST)) {
                 NtEntity *pl = nt_entity_get(&game->entities, game->player);
-                const uint32_t denom = game->bloodlust_kills >= 10u ? 3u : (uint32_t)(13u - game->bloodlust_kills);
-                if (pl && pl->hp > 0 && pl->hp < (int16_t)game->player_max_hp) {
-                    if (nt_rng_bounded(&game->rng, denom) == 0u) {
-                        ++pl->hp;
-                        game->bloodlust_kills = 0u;
-                        spawn_player_fx(game, NT_PFX_BLOODLUST, true, pl->x, pl->y, 11u);
-                    } else if (game->bloodlust_kills < 10u) {
-                        ++game->bloodlust_kills;
-                    }
+                if (pl && pl->hp > 0 && pl->hp < (int16_t)game->player_max_hp &&
+                    nt_rng_bounded(&game->rng, 15u) == 0u) {
+                    ++pl->hp;
+                    emit_sfx(game, NT_SND_sndBloodlustProc, NT_SFX_PLAY);
+                    spawn_player_fx(game, NT_PFX_BLOODLUST, true, pl->x, pl->y, 11u);
                 }
             }
-            /* Chicken Ultra A: Harder to Kill (Player/Step_0.gml:510): kills extend headless time +2s (60 ticks)! */
+            /* Harder to Kill (enemy/Destroy_0.gml:40): bleed = 1, the whole headless time again. */
             if (game->players[0].active && game->players[0].headless &&
                 nt_game_has_ultra(game, NT_RACE_CHICKEN, 1u)) {
-                game->players[0].bleed_ticks = game->players[0].bleed_ticks > 60u ?
-                    (uint16_t)(game->players[0].bleed_ticks - 60u) : 0u;
+                if (game->players[0].bleed_ticks > 1u) game->players[0].bleed_ticks = 1u;
             }
+}
+
+/* In co-op both players are paid at the end of the tick, each in their own turn. */
+static void reward_kill(NtGame *game)
+{
+    if (game->active_player_count > 1u) ++game->pending_kill_rewards;
+    else kill_rewards(game, NULL);
+}
+
+static void explode_enemy(NtGame *game, NtEntity *entity, NtGameEnemy *enemy)
+{
+    if (enemy->source && (strcmp(enemy->source->name, "Sniper") == 0 ||
+        strcmp(enemy->source->name, "Barrel") == 0 ||
+        strcmp(enemy->source->name, "GoldBarrel") == 0 ||
+        strcmp(enemy->source->name, "ExploFreak") == 0)) {
+        NtGameShell *explosion = (NtGameShell *)nt_ring_push(&game->decor_ring);
+        memset(explosion, 0, sizeof(*explosion));
+        explosion->x = entity->x; explosion->y = entity->y;
+        explosion->life_frames = 23u; /* sprExplosion has 9 frames; image_speed=.4 => ceil(9/.4). */
+        explosion->bullet_hit = NT_FX_EXPLOSION;
+        clear_walls_radius(game, entity->x, entity->y, 28.0f, true);
+    } else if (enemy->source && (strcmp(enemy->source->name, "SnowTank") == 0 ||
+        strcmp(enemy->source->name, "GoldSnowTank") == 0)) {
+        /* SnowTank/Destroy_0.gml:8, GoldSnowTank/Destroy_0.gml:5-12, SnowTankExplode/Create_0.gml:1-2:
+           15-tick animated pre-explosion warning (image_speed=0.4) before 3x Explosion + Corpse! */
+        NtGameShell *ste = (NtGameShell *)nt_ring_push(&game->decor_ring);
+        if (ste) {
+            memset(ste, 0, sizeof(*ste));
+            ste->x = entity->x; ste->y = entity->y;
+            ste->rotation = enemy->facing < 0 ? 180.0f : 0.0f;
+            ste->life_frames = 15u;
+            ste->bullet_hit = strcmp(enemy->source->name, "GoldSnowTank") == 0 ? NT_FX_GOLD_SNOW_TANK_DEATH : NT_FX_SNOW_TANK_DEATH;
+        }
+    } else if (enemy->source && (strcmp(enemy->source->name, "RadChest") == 0 ||
+        strcmp(enemy->source->name, "RadChestBig") == 0 ||
+        strcmp(enemy->source->name, "RadMaggotChest") == 0 ||
+        strcmp(enemy->source->name, "Exploder") == 0 ||
+        strcmp(enemy->source->name, "SuperFrog") == 0 ||
+        strcmp(enemy->source->name, "ExploGuardian") == 0)) {
+        if (strcmp(enemy->source->name, "RadChest") == 0 ||
+            strcmp(enemy->source->name, "RadChestBig") == 0 ||
+            strcmp(enemy->source->name, "RadMaggotChest") == 0) {
+            game->noradch = 0u; /* RadChest/Destroy_0.gml:14 & Collision_Player.gml:2 */
+        }
+        /* ExploderExplo: visual pop FX only, 0 damage (NO orange Explosion!).
+           SuperFrog/Destroy_0.gml:24-28 -> 5; Exploder/Destroy_0.gml:21-23 -> 3. */
+        const size_t pop_count = strcmp(enemy->source->name, "SuperFrog") == 0 ? 5u :
+            (strcmp(enemy->source->name, "Exploder") == 0 ? 3u : 1u);
+        size_t pi;
+        for (pi = 0; pi < pop_count; ++pi) {
+            NtGameShell *pop = (NtGameShell *)nt_ring_push(&game->decor_ring);
+            if (!pop) break;
+            memset(pop, 0, sizeof(*pop));
+            pop->x = entity->x; pop->y = entity->y;
+            if (pop_count > 1u) {
+                const float pa = rng_range(&game->rng, 0.0f, 360.0f) * NT_PI / 180.0f;
+                const float ps = rng_range(&game->rng, 2.0f, 4.0f);
+                pop->x += cosf(pa) * ps * 2.0f;
+                pop->y -= sinf(pa) * ps * 2.0f;
+            }
+            pop->life_frames = 12u;
+            pop->bullet_hit = NT_FX_FLOOR_EXPLOSION;
+        }
+        if (strcmp(enemy->source->name, "SuperFrog") == 0)
+            clear_walls_box(game, entity->x, entity->y, 32.0f); /* SuperFrog/Destroy_0.gml:32 (PortalClear) */
+    }
+}
+
+static void drop_freak_grenades(NtGame *game, NtEntity *entity, NtGameEnemy *enemy)
+{
+    if (enemy->source && strcmp(enemy->source->name, "PopoFreak") == 0 &&
+        team_race(game, NT_RACE_ROGUE) && (enemy->drop_seed % 4u) == 0u) {
+        /* PopoFreak/Destroy_0.gml: 1/4 chance (always in Debug) drops 3 PopoNades! */
+        size_t n;
+        for (n = 0; n < 3u; ++n)
+            (void)queue_hostile_projectile(game, entity->x, entity->y,
+                rng_range(&game->rng, 0.0f, 360.0f),
+                rng_range(&game->rng, 2.0f, 4.0f), 0.0f, NT_FOE_SHOT_POPO_GRENADE);
+    }
+}
+
+static void burst_toxic_enemy(NtGame *game, NtEntity *entity, NtGameEnemy *enemy)
+{
+    if (enemy->source && strcmp(enemy->source->name, "ToxicBarrel") == 0) {
+        /* ToxicBarrel/Destroy_0.gml:1-9: Explosion + 25 ToxicGas! */
+        NtGameShell *ex = (NtGameShell *)nt_ring_push(&game->decor_ring);
+        if (ex) {
+            memset(ex, 0, sizeof(*ex));
+            ex->x = entity->x; ex->y = entity->y;
+            ex->life_frames = 23u;
+            ex->bullet_hit = NT_FX_EXPLOSION;
+        }
+        clear_walls_radius(game, entity->x, entity->y, 28.0f, true);
+    }
+    if (enemy->source && (strcmp(enemy->source->name, "ToxicBarrel") == 0 ||
+        strcmp(enemy->source->name, "SuperFrog") == 0)) {
+        /* ToxicBarrel/Destroy_0.gml:4 (25) & SuperFrog/Destroy_0.gml:5 (30, adapted to 15
+           for 64-slot decor_ring budget). */
+        const size_t gas_count = strcmp(enemy->source->name, "ToxicBarrel") == 0 ? 25u :
+            (strcmp(enemy->source->name, "SuperFrog") == 0 ? 15u : 10u);
+        size_t g;
+        for (g = 0; g < gas_count; ++g) {
+            NtGameShell *gas = (NtGameShell *)nt_ring_push(&game->decor_ring);
+            const float ga = rng_range(&game->rng, 0.0f, 360.0f) * NT_PI / 180.0f;
+            const float gs = rng_range(&game->rng, 0.2f, 1.7f);
+            if (!gas) break;
+            memset(gas, 0, sizeof(*gas));
+            gas->x = entity->x; gas->y = entity->y;
+            gas->vx = cosf(ga) * gs; gas->vy = -sinf(ga) * gs;
+            gas->rotation = rng_range(&game->rng, 0.0f, 360.0f);
+            gas->life_frames = 90u;
+            gas->bullet_hit = NT_FX_TOXIC_GAS; /* ToxicGas */
+        }
+    }
+}
+
+static void splash_acid(NtGame *game, NtEntity *entity, NtGameEnemy *enemy)
+{
+    if (enemy->source) { /* Destroy_0: the AcidStreak splash */
+        static const struct { const char *name; uint8_t count; } splash[] = {
+            {"Crab", 3u}, {"Scorpion", 3u}, {"GoldScorpion", 5u}, {"Ratking", 5u},
+            {"Exploder", 8u}, {"SuperFrog", 20u}, {"FastRat", 1u}};
+        size_t k;
+        for (k = 0u; k < sizeof(splash) / sizeof(splash[0]); ++k)
+            if (strcmp(enemy->source->name, splash[k].name) == 0)
+                spawn_acid_streaks(game, entity->x, entity->y,
+                    (float)(enemy->drop_seed % 360u), splash[k].count, 360.0f / (float)splash[k].count);
+    }
+}
+
+static void release_maggots(NtGame *game, NtEntity *entity, NtGameEnemy *enemy)
+{
+    if (enemy->source && (strcmp(enemy->source->name, "MaggotSpawn") == 0 ||
+        strcmp(enemy->source->name, "BigMaggot") == 0 ||
+        (strcmp(enemy->source->name, "JungleFly") == 0 && (enemy->drop_seed % 5u) == 0u))) {
+        /* BigMaggot/Destroy_0.gml:2, MaggotSpawn/Destroy_0.gml, JungleFly/Destroy_0.gml:3-6 (20%). */
+        size_t i;
+        for (i = 0; i < NT_GAME_SPAWN_QUEUE_CAPACITY; ++i)
+            if (!game->pending_maggot_bursts[i].active) {
+                NtGamePendingMaggotBurst *burst = &game->pending_maggot_bursts[i];
+                burst->x = entity->x; burst->y = entity->y;
+                burst->seed = enemy->drop_seed ^ 0xA511E9B3u;
+                burst->ticks = 2u; /* BigMaggot/Destroy_0.gml:2; MaggotExplosion alarm. */
+                burst->active = 1u;
+                break;
+            }
+    }
+}
+
+static void fill_enemy_corpse(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, NtGameCorpse *corpse)
+{
+    if (corpse) {
+        corpse->x = entity->x; corpse->y = entity->y;
+        corpse->vx = entity->vx; corpse->vy = entity->vy;
+        if (enemy->is_prop || (enemy->source && strcmp(enemy->source->name, "Sniper") == 0))
+            corpse->vx = corpse->vy = 0.0f; /* Props & Sniper stay anchored at Destroy x/y. */
+        corpse->name = enemy->source ? enemy->source->name : "Maggot";
+        {
+            /* enemy/Destroy_0.gml:13-30: overkill and Impact Wrists launch it, big bodies fly less. */
+            const float base = hypotf(corpse->vx, corpse->vy);
+            const unsigned size = corpse_size(corpse->name);
+            float speed = base;
+            if (base > 0.0f) {
+                if (entity->hp < 0) speed += (float)-entity->hp / 5.0f;
+                if (nt_game_has_mutation(game, NT_MUT_IMPACT_WRISTS)) speed += 8.0f;
+                if (speed > 16.0f) speed = 16.0f;
+                if (size > 1u) speed /= (float)size;
+                corpse->vx *= speed / base;
+                corpse->vy *= speed / base;
+            }
+        }
+        if (game->halloween && game->current_area_id != 5 && strcmp(corpse->name, "Bandit") == 0 &&
+            (enemy->drop_seed >> 8) % 10u == 0u)
+            corpse->name = "SpookyBandit";
+        corpse->image_index = 0.0f;
+        corpse->frame_count = enemy->source ? enemy->source->dead_frame_count : 0u;
+        corpse->animation_done = 0u;
+        corpse->still = 0u;
+        corpse->active = 1;
+    }
+}
+
+static void count_enemy_kill(NtGame *game, NtEntity *entity, NtGameEnemy *enemy)
+{
+    if (enemy->give_kill && !enemy->is_prop) {
+        ++game->enemies_killed;
+        if (team_race(game, NT_RACE_PLANT)) { /* SNARE KILLS */
+            size_t sn;
+            for (sn = 0u; sn < NT_GAME_SNARE_CAPACITY; ++sn)
+                if (game->snares[sn].active && game->snares[sn].bloomed &&
+                    hypotf(entity->x - game->snares[sn].x, entity->y - game->snares[sn].y) <= 56.0f) {
+                    ++game->events.uniq;
+                    break;
+                }
+        }
+        if (team_race(game, NT_RACE_ROGUE) && enemy->source && /* IDPD KILLS */
+                (strstr(enemy->source->name, "Grunt") || strstr(enemy->source->name, "Inspector") ||
+                 strstr(enemy->source->name, "Shielder") || strcmp(enemy->source->name, "PopoFreak") == 0))
+            ++game->events.uniq;
+        if (enemy->source && (strstr(enemy->source->name, "Grunt") ||
+                strstr(enemy->source->name, "Inspector") || strstr(enemy->source->name, "Shielder") ||
+                strcmp(enemy->source->name, "PopoFreak") == 0))
+            game->want_van_canspawn = 1u; /* scrOnPopoKill.gml */
+        if (enemy->source && strcmp(enemy->source->name, "PopoFreak") == 0) {
+            size_t pr; /* PopoFreak/Destroy_0.gml:25 */
+            for (pr = 0u; pr < 4u; ++pr) {
+                if (game->popo_revive[pr].active) continue;
+                game->popo_revive[pr].active = 1u;
+                game->popo_revive[pr].phase = 0u;
+                game->popo_revive[pr].ticks = 800u;
+                game->popo_revive[pr].x = entity->x;
+                game->popo_revive[pr].y = entity->y;
+                break;
+            }
+        }
+        /* enemy/Destroy_0.gml:32: sleep(20 + size * 15) */
+        nt_game_add_freeze(game, 20u + 15u * enemy_size(enemy->source ? enemy->source->name : NULL));
+        reward_kill(game);
+        /* Fish Ultra A: Confiscate (scrDrop.gml:32): 20% chance to drop an extra chest! */
+        if (!game->debug_map_active && team_ultra(game, NT_RACE_FISH, 1u) &&
+            nt_rng_bounded(&game->rng, 5u) == 0u) {
+            const NtPickupType ct = (nt_rng_bounded(&game->rng, 2u) == 0u) ?
+                NT_PICKUP_AMMO_CHEST : NT_PICKUP_WEAPON_CHEST;
+            (void)add_pickup_typed(game, ct, entity->x, entity->y, 16.0f, 0u, 0, 0u);
+        }
+        /* Plant Ultra B: Killer (enemy/Destroy_0.gml:116): snared kills spawn friendly Saplings! */
+        if (team_ultra(game, NT_RACE_PLANT, 2u)) {
+            size_t si, ai;
+            for (si = 0; si < NT_GAME_SNARE_CAPACITY; ++si) {
+                if (game->snares[si].active && game->snares[si].bloomed &&
+                    hypotf(entity->x - game->snares[si].x, entity->y - game->snares[si].y) <= 56.0f) {
+                    for (ai = 0; ai < NT_GAME_ALLY_CAPACITY; ++ai) {
+                        if (!game->allies[ai].active) {
+                            NtGameAlly *al = &game->allies[ai];
+                            memset(al, 0, sizeof(*al));
+                            al->x = entity->x; al->y = entity->y;
+                            al->hp = 12; al->max_hp = 12;
+                            al->appear_ticks = 8u; al->fire_cd = 6u; al->decay_ticks = 140u;
+                            al->active = 1u;
+                            al->owner = 0u;
+                            break;
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+    }
+}
+
+static void drop_enemy_rads(NtGame *game, NtEntity *entity, NtGameEnemy *enemy)
+{
+    if (enemy->source && !game->debug_map_active) {
+        uint16_t rdrop = (uint16_t)(enemy->source->rad_drop > 0 ? enemy->source->rad_drop : 0);
+        bool is_radchest = false;
+        uint8_t src_kind = enemy->is_prop ? 2u : 0u;
+        if (strcmp(enemy->source->name, "RadChest") == 0) {
+            rdrop = 25u; /* RadChest/Create_0.gml:20 */
+            is_radchest = true; src_kind = 1u;
+        } else if (strcmp(enemy->source->name, "RadChestBig") == 0) {
+            rdrop = 45u; /* RadChestBig/Create_0.gml:19 */
+            is_radchest = true; src_kind = 1u;
+        } else if (strcmp(enemy->source->name, "SnowMan") == 0) {
+            rdrop = 6u; /* SnowMan/Destroy_0.gml */
+        } else if (strcmp(enemy->source->name, "RadMaggotChest") == 0) {
+            rdrop = 0u; /* RadMaggotChest/Create_0.gml: no direct raddrop; Destroy_0.gml spawns 20 RadMaggots (2 rads each). */
+            src_kind = 1u;
+        } else if (!enemy->is_prop && team_race(game, NT_RACE_MELTING)) {
+            rdrop += 1u; /* objects/enemy/Destroy_0.gml:34: Melting +1 rad per enemy kill */
+        }
+        if (!enemy->is_prop && !is_radchest && rdrop > 0u &&
+            nt_game_has_crown(game, NT_CROWN_BLOOD)) --rdrop; /* creation effects :30 */
+        rdrop = (uint16_t)(rdrop + enemy->extra_raddrop); /* HorrorBullet/Collision_hitme.gml:9 */
+        if (rdrop > 0u) {
+            (void)nt_game_spawn_rads_ex(game, entity->x, entity->y, rdrop,
+                entity->vx, entity->vy, enemy->is_prop != 0u || is_radchest,
+                is_radchest, src_kind);
+        }
+    }
+}
+
+static void drop_enemy_loot(NtGame *game, NtEntity *entity, NtGameEnemy *enemy)
+{
+    if (enemy->source && !enemy->is_prop && !game->debug_map_active) {
+        const char *name = enemy->source->name;
+        (void)nt_game_spawn_enemy_drop(game, name, entity->x, entity->y,
+            enemy->drop_seed);
+        {
+            NtRng mimic_rng;
+            nt_rng_seed(&mimic_rng, enemy->drop_seed ^ 0x4D1C5u);
+        if (strcmp(name, "YVBoss") == 0) { /* YVBoss/Destroy_0.gml */
+            unsigned n;
+            for (n = 0u; n < 3u; ++n)
+                (void)spawn_weapon_pickup(game, entity->x, entity->y,
+                    nt_game_decide_wep_gold(game, game->want_boss_loops), true, false, true);
+        }
+        if (strcmp(name, "WepMimic") == 0) {
+            /* WepMimic/Destroy_0.gml:4: scrWeaponPickupCreate(x, y, scrDecideWep(1), true) */
+            uint16_t wid;
+            nt_rng_seed(&game->weapon_rng, enemy->drop_seed ^ WEAPON_STREAM);
+            wid = nt_game_decide_weapon(game, 1, false);
+            (void)spawn_weapon_pickup(game, entity->x, entity->y, wid, true, false, true);
+        } else if (strcmp(name, "SuperMimic") == 0) {
+            const float ox = (float)nt_rng_bounded(&mimic_rng, 400u) / 100.0f - 2.0f;
+            const float oy = (float)nt_rng_bounded(&mimic_rng, 400u) / 100.0f - 2.0f;
+            (void)add_pickup_typed(game, NT_PICKUP_HEALTH, entity->x + ox,
+                entity->y + oy, 32.0f, 0u, (int16_t)nt_area1_hp_pickup, 0u);
+        }
+        }
+    }
 }
 
 static void enemy_destroy(NtEntityWorld *world, NtEntityHandle handle, void *context)
@@ -185,80 +493,29 @@ static void enemy_destroy(NtEntityWorld *world, NtEntityHandle handle, void *con
     if (!game || !entity || !enemy) return;
     if (enemy->dead && !game->clearing_enemies) {
         game->acting_source = enemy->source ? enemy->source->name : NULL; /* death shots are this enemy's */
-        if (enemy->source && (strcmp(enemy->source->name, "Sniper") == 0 ||
-            strcmp(enemy->source->name, "Barrel") == 0 ||
-            strcmp(enemy->source->name, "GoldBarrel") == 0 ||
-            strcmp(enemy->source->name, "ExploFreak") == 0)) {
-            NtGameShell *explosion = (NtGameShell *)nt_ring_push(&game->decor_ring);
-            memset(explosion, 0, sizeof(*explosion));
-            explosion->x = entity->x; explosion->y = entity->y;
-            explosion->life_frames = 23u; /* sprExplosion has 9 frames; image_speed=.4 => ceil(9/.4). */
-            explosion->bullet_hit = 3u;
-            clear_walls_radius(game, entity->x, entity->y, 28.0f, true);
-        } else if (enemy->source && (strcmp(enemy->source->name, "SnowTank") == 0 ||
-            strcmp(enemy->source->name, "GoldSnowTank") == 0)) {
-            /* SnowTank/Destroy_0.gml:8, GoldSnowTank/Destroy_0.gml:5-12, SnowTankExplode/Create_0.gml:1-2:
-               15-tick animated pre-explosion warning (image_speed=0.4) before 3x Explosion + Corpse! */
-            NtGameShell *ste = (NtGameShell *)nt_ring_push(&game->decor_ring);
-            if (ste) {
-                memset(ste, 0, sizeof(*ste));
-                ste->x = entity->x; ste->y = entity->y;
-                ste->rotation = enemy->facing < 0 ? 180.0f : 0.0f;
-                ste->life_frames = 15u;
-                ste->bullet_hit = strcmp(enemy->source->name, "GoldSnowTank") == 0 ? 15u : 14u;
-            }
-        } else if (enemy->source && (strcmp(enemy->source->name, "RadChest") == 0 ||
-            strcmp(enemy->source->name, "RadChestBig") == 0 ||
-            strcmp(enemy->source->name, "RadMaggotChest") == 0 ||
-            strcmp(enemy->source->name, "Exploder") == 0 ||
-            strcmp(enemy->source->name, "SuperFrog") == 0 ||
-            strcmp(enemy->source->name, "ExploGuardian") == 0)) {
-            if (strcmp(enemy->source->name, "RadChest") == 0 ||
-                strcmp(enemy->source->name, "RadChestBig") == 0 ||
-                strcmp(enemy->source->name, "RadMaggotChest") == 0) {
-                game->noradch = 0u; /* RadChest/Destroy_0.gml:14 & Collision_Player.gml:2 */
-            }
-            /* ExploderExplo: visual pop FX only, 0 damage (NO orange Explosion!).
-               SuperFrog/Destroy_0.gml:24-28 -> 5; Exploder/Destroy_0.gml:21-23 -> 3. */
-            const size_t pop_count = strcmp(enemy->source->name, "SuperFrog") == 0 ? 5u :
-                (strcmp(enemy->source->name, "Exploder") == 0 ? 3u : 1u);
-            size_t pi;
-            for (pi = 0; pi < pop_count; ++pi) {
-                NtGameShell *pop = (NtGameShell *)nt_ring_push(&game->decor_ring);
-                if (!pop) break;
-                memset(pop, 0, sizeof(*pop));
-                pop->x = entity->x; pop->y = entity->y;
-                if (pop_count > 1u) {
-                    const float pa = rng_range(&game->rng, 0.0f, 360.0f) * NT_PI / 180.0f;
-                    const float ps = rng_range(&game->rng, 2.0f, 4.0f);
-                    pop->x += cosf(pa) * ps * 2.0f;
-                    pop->y -= sinf(pa) * ps * 2.0f;
-                }
-                pop->life_frames = 12u;
-                pop->bullet_hit = 4u;
-            }
-            if (strcmp(enemy->source->name, "SuperFrog") == 0)
-                clear_walls_box(game, entity->x, entity->y, 32.0f); /* SuperFrog/Destroy_0.gml:32 (PortalClear) */
+        /* HostileHorror/Destroy_0.gml: PortalClear, and killing it with a player alive unlocks Horror. */
+        if (enemy->source && strcmp(enemy->source->name, "HostileHorror") == 0) {
+            clear_walls_box(game, entity->x, entity->y, 32.0f);
+            emit_sfx(game, NT_SND_sndHorrorLoop, NT_SFX_STOP);
+            if (!game->game_over) game->events.bosses |= 1u << NT_BOSS_HOSTILE_HORROR;
         }
+        /* SnowBotCar/Destroy_0.gml:2: killed while carrying, it leaves the car behind. */
+        if (enemy->source && strcmp(enemy->source->name, "SnowBotCar") == 0 && game->car_drop_count < 8u) {
+            game->car_drop_x[game->car_drop_count] = entity->x;
+            game->car_drop_y[game->car_drop_count++] = entity->y;
+        }
+        explode_enemy(game, entity, enemy);
         if (enemy->source && strcmp(enemy->source->name, "ExploGuardian") == 0 && enemy->rage == 1u) {
             /* ExploGuardian/Destroy_0.gml:11-15: if killed while charging, 14 bolts (spd 4, dmg 2, random_angle). */
             const float base_ang = rng_range(&game->rng, 0.0f, 360.0f);
             size_t shot;
             for (shot = 0; shot < 14u; ++shot)
                 (void)queue_hostile_projectile(game, entity->x, entity->y,
-                    base_ang + (float)shot * 24.0f, 4.0f, 2.0f, 15u);
+                    base_ang + (float)shot * 24.0f, 4.0f, 2.0f, NT_FOE_SHOT_EXPLO_GUARDIAN_BULLET);
         }
         if (enemy->source && strcmp(enemy->source->name, "WaterMine") == 0)
             nt_game_water_mine(game, entity->x, entity->y);
-        if (enemy->source && strcmp(enemy->source->name, "PopoFreak") == 0 &&
-            team_race(game, NT_RACE_ROGUE) && (enemy->drop_seed % 4u) == 0u) {
-            /* PopoFreak/Destroy_0.gml: 1/4 chance (always in Debug) drops 3 PopoNades! */
-            size_t n;
-            for (n = 0; n < 3u; ++n)
-                (void)queue_hostile_projectile(game, entity->x, entity->y,
-                    rng_range(&game->rng, 0.0f, 360.0f),
-                    rng_range(&game->rng, 2.0f, 4.0f), 0.0f, 19u);
-        }
+        drop_freak_grenades(game, entity, enemy);
         if (enemy->source && (strcmp(enemy->source->name, "ExploGuardian") == 0 ||
             strcmp(enemy->source->name, "DogGuardian") == 0 ||
             strcmp(enemy->source->name, "Guardian") == 0 ||
@@ -281,51 +538,21 @@ static void enemy_destroy(NtEntityWorld *world, NtEntityHandle handle, void *con
             strcmp(enemy->source->name, "WepMimic") == 0))
             spawn_bubble_pop(game, entity->x, entity->y); /* Destroy_0.gml */
         if (enemy->source && strcmp(enemy->source->name, "Raven") == 0)
-            spawn_death_debris(game, 40u, 6u + nt_rng_bounded(&game->rng, 5u),
+            spawn_death_debris(game, NT_FX_FEATHER, 6u + nt_rng_bounded(&game->rng, 5u),
                 entity->x, entity->y); /* Raven/Destroy_0.gml: 6 + irandom(4) feathers */
         if (enemy->source && strcmp(enemy->source->name, "JungleAssassin") == 0)
-            spawn_death_debris(game, 41u, 5u + nt_rng_bounded(&game->rng, 4u),
+            spawn_death_debris(game, NT_FX_LEAF, 5u + nt_rng_bounded(&game->rng, 4u),
                 entity->x, entity->y); /* JungleAssassin/Destroy_0.gml: 5..8 leaves */
         if (enemy->source && strcmp(enemy->source->name, "BuffGator") == 0)
-            spawn_death_debris(game, 42u, 18u, entity->x, entity->y); /* BuffGator/Destroy_0.gml */
-        if (enemy->source && strcmp(enemy->source->name, "ToxicBarrel") == 0) {
-            /* ToxicBarrel/Destroy_0.gml:1-9: Explosion + 25 ToxicGas! */
-            NtGameShell *ex = (NtGameShell *)nt_ring_push(&game->decor_ring);
-            if (ex) {
-                memset(ex, 0, sizeof(*ex));
-                ex->x = entity->x; ex->y = entity->y;
-                ex->life_frames = 23u;
-                ex->bullet_hit = 3u;
-            }
-            clear_walls_radius(game, entity->x, entity->y, 28.0f, true);
-        }
-        if (enemy->source && (strcmp(enemy->source->name, "ToxicBarrel") == 0 ||
-            strcmp(enemy->source->name, "SuperFrog") == 0)) {
-            /* ToxicBarrel/Destroy_0.gml:4 (25) & SuperFrog/Destroy_0.gml:5 (40, adapted to 20
-               for 64-slot decor_ring budget). */
-            const size_t gas_count = strcmp(enemy->source->name, "ToxicBarrel") == 0 ? 25u :
-                (strcmp(enemy->source->name, "SuperFrog") == 0 ? 20u : 10u);
-            size_t g;
-            for (g = 0; g < gas_count; ++g) {
-                NtGameShell *gas = (NtGameShell *)nt_ring_push(&game->decor_ring);
-                const float ga = rng_range(&game->rng, 0.0f, 360.0f) * NT_PI / 180.0f;
-                const float gs = rng_range(&game->rng, 0.2f, 1.7f);
-                if (!gas) break;
-                memset(gas, 0, sizeof(*gas));
-                gas->x = entity->x; gas->y = entity->y;
-                gas->vx = cosf(ga) * gs; gas->vy = -sinf(ga) * gs;
-                gas->rotation = rng_range(&game->rng, 0.0f, 360.0f);
-                gas->life_frames = 90u;
-                gas->bullet_hit = 10u; /* ToxicGas */
-            }
-        }
+            spawn_death_debris(game, NT_FX_SHOT_SHELL, 18u, entity->x, entity->y); /* BuffGator/Destroy_0.gml */
+        burst_toxic_enemy(game, entity, enemy);
         if (enemy->source && strcmp(enemy->source->name, "SuperFrog") == 0) {
             /* SuperFrog/Destroy_0.gml:9-15: 20 radial EnemyBullet2 (random_angle + i*18 deg, spd 4, dmg 2). */
             const float base_ang = rng_range(&game->rng, 0.0f, 360.0f);
             size_t shot;
             for (shot = 0; shot < 20u; ++shot)
                 (void)queue_hostile_projectile(game, entity->x, entity->y,
-                    base_ang + (float)shot * 18.0f, 4.0f, 2.0f, 4u);
+                    base_ang + (float)shot * 18.0f, 4.0f, 2.0f, NT_FOE_SHOT_BULLET2);
         }
         if (enemy->source && strcmp(enemy->source->name, "Exploder") == 0) {
             /* Exploder/Destroy_0.gml:4-12: 8 radial EnemyBullet2 (random_angle + i*45 deg, spd 4, dmg 2). */
@@ -333,7 +560,7 @@ static void enemy_destroy(NtEntityWorld *world, NtEntityHandle handle, void *con
             size_t shot;
             for (shot = 0; shot < 8u; ++shot)
                 (void)queue_hostile_projectile(game, entity->x, entity->y,
-                    base_ang + (float)shot * 45.0f, 4.0f, 2.0f, 4u);
+                    base_ang + (float)shot * 45.0f, 4.0f, 2.0f, NT_FOE_SHOT_BULLET2);
         }
         if (enemy->source && strcmp(enemy->source->name, "RatkingRage") == 0) {
             size_t r;
@@ -378,16 +605,7 @@ static void enemy_destroy(NtEntityWorld *world, NtEntityHandle handle, void *con
             if (strcmp(dn, "ExploGuardian") == 0 && enemy->rage == 1u)
                 emit_sfx(game, NT_SND_sndExploGuardianDeadCharge, NT_SFX_PLAY);
         }
-        if (enemy->source) { /* Destroy_0: the AcidStreak splash */
-            static const struct { const char *name; uint8_t count; } splash[] = {
-                {"Crab", 3u}, {"Scorpion", 3u}, {"GoldScorpion", 5u}, {"Ratking", 5u},
-                {"Exploder", 8u}, {"SuperFrog", 20u}, {"FastRat", 1u}};
-            size_t k;
-            for (k = 0u; k < sizeof(splash) / sizeof(splash[0]); ++k)
-                if (strcmp(enemy->source->name, splash[k].name) == 0)
-                    spawn_acid_streaks(game, entity->x, entity->y,
-                        (float)(enemy->drop_seed % 360u), splash[k].count, 360.0f / (float)splash[k].count);
-        }
+        splash_acid(game, entity, enemy);
         if (enemy->source && strcmp(enemy->source->name, "GoldScorpion") == 0) {
             size_t shot;
             NtRng death_rng;
@@ -396,167 +614,18 @@ static void enemy_destroy(NtEntityWorld *world, NtEntityHandle handle, void *con
                 const float angle = (float)nt_rng_bounded(&death_rng, 36000u) / 100.0f;
                 const float speed = 3.0f + (float)nt_rng_bounded(&death_rng, 200u) / 100.0f;
                 (void)queue_hostile_projectile(game, entity->x, entity->y,
-                    angle, speed, 2.0f, 4u);
+                    angle, speed, 2.0f, NT_FOE_SHOT_BULLET2);
             }
         }
-        if (enemy->source && (strcmp(enemy->source->name, "MaggotSpawn") == 0 ||
-            strcmp(enemy->source->name, "BigMaggot") == 0 ||
-            (strcmp(enemy->source->name, "JungleFly") == 0 && (enemy->drop_seed % 5u) == 0u))) {
-            /* BigMaggot/Destroy_0.gml:2, MaggotSpawn/Destroy_0.gml, JungleFly/Destroy_0.gml:3-6 (20%). */
-            size_t i;
-            for (i = 0; i < NT_GAME_SPAWN_QUEUE_CAPACITY; ++i)
-                if (!game->pending_maggot_bursts[i].active) {
-                    NtGamePendingMaggotBurst *burst = &game->pending_maggot_bursts[i];
-                    burst->x = entity->x; burst->y = entity->y;
-                    burst->seed = enemy->drop_seed ^ 0xA511E9B3u;
-                    burst->ticks = 2u; /* BigMaggot/Destroy_0.gml:2; MaggotExplosion alarm. */
-                    burst->active = 1u;
-                    break;
-                }
-        }
+        release_maggots(game, entity, enemy);
         NtGameCorpse *corpse = (enemy->source && (strcmp(enemy->source->name, "SnowTank") == 0 ||
             strcmp(enemy->source->name, "GoldSnowTank") == 0)) ?
             NULL : (NtGameCorpse *)nt_ring_push(&game->corpse_ring);
-        if (corpse) {
-            corpse->x = entity->x; corpse->y = entity->y;
-            corpse->vx = entity->vx; corpse->vy = entity->vy;
-            if (enemy->is_prop || (enemy->source && strcmp(enemy->source->name, "Sniper") == 0))
-                corpse->vx = corpse->vy = 0.0f; /* Props & Sniper stay anchored at Destroy x/y. */
-            {
-                float corpse_speed = hypotf(corpse->vx, corpse->vy);
-                if (corpse_speed > 5.0f) {
-                    corpse->vx *= 5.0f / corpse_speed;
-                    corpse->vy *= 5.0f / corpse_speed;
-                }
-            }
-            corpse->name = enemy->source ? enemy->source->name : "Maggot";
-            if (game->halloween && game->current_area_id != 5 && strcmp(corpse->name, "Bandit") == 0 &&
-                (enemy->drop_seed >> 8) % 10u == 0u)
-                corpse->name = "SpookyBandit";
-            corpse->image_index = 0.0f;
-            corpse->frame_count = enemy->source ? enemy->source->dead_frame_count : 0u;
-            corpse->animation_done = 0u;
-            corpse->still = 0u;
-            corpse->active = 1;
-        }
-        if (enemy->give_kill && !enemy->is_prop) {
-            ++game->enemies_killed;
-            if (team_race(game, NT_RACE_PLANT)) { /* SNARE KILLS */
-                size_t sn;
-                for (sn = 0u; sn < NT_GAME_SNARE_CAPACITY; ++sn)
-                    if (game->snares[sn].active && game->snares[sn].bloomed &&
-                        hypotf(entity->x - game->snares[sn].x, entity->y - game->snares[sn].y) <= 56.0f) {
-                        ++game->events.uniq;
-                        break;
-                    }
-            }
-            if (team_race(game, NT_RACE_ROGUE) && enemy->source && /* IDPD KILLS */
-                    (strstr(enemy->source->name, "Grunt") || strstr(enemy->source->name, "Inspector") ||
-                     strstr(enemy->source->name, "Shielder") || strcmp(enemy->source->name, "PopoFreak") == 0))
-                ++game->events.uniq;
-            if (enemy->source && (strstr(enemy->source->name, "Grunt") ||
-                    strstr(enemy->source->name, "Inspector") || strstr(enemy->source->name, "Shielder") ||
-                    strcmp(enemy->source->name, "PopoFreak") == 0))
-                game->want_van_canspawn = 1u; /* scrOnPopoKill.gml */
-            if (enemy->source && strcmp(enemy->source->name, "PopoFreak") == 0) {
-                size_t pr; /* PopoFreak/Destroy_0.gml:25 */
-                for (pr = 0u; pr < 4u; ++pr) {
-                    if (game->popo_revive[pr].active) continue;
-                    game->popo_revive[pr].active = 1u;
-                    game->popo_revive[pr].phase = 0u;
-                    game->popo_revive[pr].ticks = 800u;
-                    game->popo_revive[pr].x = entity->x;
-                    game->popo_revive[pr].y = entity->y;
-                    break;
-                }
-            }
-            /* enemy/Destroy_0.gml:32: sleep(20 + size * 15) */
-            nt_game_add_freeze(game, 20u + 15u * enemy_size(enemy->source ? enemy->source->name : NULL));
-            if (game->active_player_count > 1u) ++game->pending_kill_rewards;
-            else kill_rewards(game, NULL);
-            /* Fish Ultra A: Confiscate (scrDrop.gml:32): 20% chance to drop an extra chest! */
-            if (!game->debug_map_active && team_ultra(game, NT_RACE_FISH, 1u) &&
-                nt_rng_bounded(&game->rng, 5u) == 0u) {
-                const NtPickupType ct = (nt_rng_bounded(&game->rng, 2u) == 0u) ?
-                    NT_PICKUP_AMMO_CHEST : NT_PICKUP_WEAPON_CHEST;
-                (void)add_pickup_typed(game, ct, entity->x, entity->y, 16.0f, 0u, 0, 0u);
-            }
-            /* Plant Ultra B: Killer (enemy/Destroy_0.gml:116): snared kills spawn friendly Saplings! */
-            if (team_ultra(game, NT_RACE_PLANT, 2u)) {
-                size_t si, ai;
-                for (si = 0; si < NT_GAME_SNARE_CAPACITY; ++si) {
-                    if (game->snares[si].active && game->snares[si].bloomed &&
-                        hypotf(entity->x - game->snares[si].x, entity->y - game->snares[si].y) <= 56.0f) {
-                        for (ai = 0; ai < NT_GAME_ALLY_CAPACITY; ++ai) {
-                            if (!game->allies[ai].active) {
-                                NtGameAlly *al = &game->allies[ai];
-                                memset(al, 0, sizeof(*al));
-                                al->x = entity->x; al->y = entity->y;
-                                al->hp = 12; al->max_hp = 12;
-                                al->appear_ticks = 8u; al->fire_cd = 6u; al->decay_ticks = 140u;
-                                al->active = 1u;
-                                al->owner = 0u;
-                                break;
-                            }
-                        }
-                        break;
-                    }
-                }
-            }
-        }
+        fill_enemy_corpse(game, entity, enemy, corpse);
+        count_enemy_kill(game, entity, enemy);
         /* RadChest (25, _high=26), RadChestBig (45, _high=26), RadMaggotChest (0 direct, 20x2 via RadMaggots!) */
-        if (enemy->source && !game->debug_map_active) {
-            uint16_t rdrop = (uint16_t)(enemy->source->rad_drop > 0 ? enemy->source->rad_drop : 0);
-            bool is_radchest = false;
-            uint8_t src_kind = enemy->is_prop ? 2u : 0u;
-            if (strcmp(enemy->source->name, "RadChest") == 0) {
-                rdrop = 25u; /* RadChest/Create_0.gml:20 */
-                is_radchest = true; src_kind = 1u;
-            } else if (strcmp(enemy->source->name, "RadChestBig") == 0) {
-                rdrop = 45u; /* RadChestBig/Create_0.gml:19 */
-                is_radchest = true; src_kind = 1u;
-            } else if (strcmp(enemy->source->name, "SnowMan") == 0) {
-                rdrop = 6u; /* SnowMan/Destroy_0.gml */
-            } else if (strcmp(enemy->source->name, "RadMaggotChest") == 0) {
-                rdrop = 0u; /* RadMaggotChest/Create_0.gml: no direct raddrop; Destroy_0.gml spawns 20 RadMaggots (2 rads each). */
-                src_kind = 1u;
-            } else if (!enemy->is_prop && team_race(game, NT_RACE_MELTING)) {
-                rdrop += 1u; /* objects/enemy/Destroy_0.gml:34: Melting +1 rad per enemy kill */
-            }
-            if (!enemy->is_prop && !is_radchest && rdrop > 0u &&
-                nt_game_has_crown(game, NT_CROWN_BLOOD)) --rdrop; /* creation effects :30 */
-            rdrop = (uint16_t)(rdrop + enemy->extra_raddrop); /* HorrorBullet/Collision_hitme.gml:9 */
-            if (rdrop > 0u) {
-                (void)nt_game_spawn_rads_ex(game, entity->x, entity->y, rdrop,
-                    entity->vx, entity->vy, enemy->is_prop != 0u || is_radchest,
-                    is_radchest, src_kind);
-            }
-        }
-        if (enemy->source && !enemy->is_prop && !game->debug_map_active) {
-            const char *name = enemy->source->name;
-            (void)nt_game_spawn_enemy_drop(game, name, entity->x, entity->y,
-                enemy->drop_seed);
-            {
-                NtRng mimic_rng;
-                nt_rng_seed(&mimic_rng, enemy->drop_seed ^ 0x4D1C5u);
-            if (strcmp(name, "YVBoss") == 0) { /* YVBoss/Destroy_0.gml */
-                unsigned n;
-                for (n = 0u; n < 3u; ++n)
-                    (void)spawn_weapon_pickup(game, entity->x, entity->y,
-                        nt_game_decide_wep_gold(game, game->want_boss_loops), true, false, true);
-            }
-            if (strcmp(name, "WepMimic") == 0) {
-                /* WepMimic/Destroy_0.gml:4: scrWeaponPickupCreate(x, y, scrDecideWep(1), true) */
-                const uint16_t wid = nt_game_decide_weapon(game, 1, false);
-                (void)spawn_weapon_pickup(game, entity->x, entity->y, wid, true, false, true);
-            } else if (strcmp(name, "SuperMimic") == 0) {
-                const float ox = (float)nt_rng_bounded(&mimic_rng, 400u) / 100.0f - 2.0f;
-                const float oy = (float)nt_rng_bounded(&mimic_rng, 400u) / 100.0f - 2.0f;
-                (void)add_pickup_typed(game, NT_PICKUP_HEALTH, entity->x + ox,
-                    entity->y + oy, 32.0f, 0u, (int16_t)nt_area1_hp_pickup, 0u);
-            }
-            }
-        }
+        drop_enemy_rads(game, entity, enemy);
+        drop_enemy_loot(game, entity, enemy);
         if (!enemy->is_prop) nt_spawn_queue_enemy_removed(&game->enemy_spawn_queue);
     }
     {

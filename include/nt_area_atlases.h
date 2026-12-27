@@ -184,13 +184,50 @@
 #define NT_EXTRA_DEBRIS105_COUNT 4u
 #define NT_EXTRA_DEBRIS106_FRAME 492u
 #define NT_EXTRA_DEBRIS106_COUNT 4u
-#define NT_EXTRA_PICKUP_KEY_FRAME 496u
+#define NT_EXTRA_FADE_POPOSLUG_FRAME 496u
+#define NT_EXTRA_FADE_POPOSLUG_COUNT 6u
+#define NT_EXTRA_PICKUP_KEY_FRAME 502u
 #define NT_EXTRA_PICKUP_KEY_COUNT 2u
-#define NT_EXTRA_MAPICON_HEADLESS_FRAME 498u
+#define NT_EXTRA_MAPICON_HEADLESS_FRAME 504u
 #define NT_EXTRA_MAPICON_HEADLESS_COUNT 3u
-#define NT_EXTRA_MAPICON_HOODED_FRAME 501u
+#define NT_EXTRA_MAPICON_HOODED_FRAME 507u
 #define NT_EXTRA_MAPICON_HOODED_COUNT 1u
-#define NT_EXTRA_SPOOKY_BANDIT_INIT {"SpookyBandit", 502, 4, 506, 6, 512, 3, 515, 6, 0, 0, 0, 0, 12, 12, 12, 12, 12, 12, 12, 12, 0, 0, 0, 0, 0, 0, 0, 0}
+#define NT_EXTRA_BLUE_FLAME_OUT_FRAME 508u
+#define NT_EXTRA_BLUE_FLAME_OUT_COUNT 4u
+#define NT_EXTRA_FISH_BOOST_FRAME 512u
+#define NT_EXTRA_FISH_BOOST_COUNT 5u
+#define NT_EXTRA_SPOOKY_BANDIT_INIT {"SpookyBandit", 517, 4, 521, 6, 527, 3, 530, 6, 0, 0, 0, 0, 12, 12, 12, 12, 12, 12, 12, 12, 0, 0, 0, 0, 0, 0, 0, 0}
+#define NT_LOOPS_IDPD_PORTAL_FRAME 205u
+#define NT_LOOPS_IDPD_PORTAL_COUNT 4u
+#define NT_LOOPS_IDPD_PORTAL_CLOSE_FRAME 209u
+#define NT_LOOPS_IDPD_PORTAL_CLOSE_COUNT 14u
+#define NT_LOOPS_RAVEN_LIFT_FRAME 223u
+#define NT_LOOPS_RAVEN_LIFT_COUNT 5u
+#define NT_LOOPS_RAVEN_FLY_FRAME 228u
+#define NT_LOOPS_RAVEN_FLY_COUNT 5u
+#define NT_LOOPS_RAVEN_LAND_FRAME 233u
+#define NT_LOOPS_RAVEN_LAND_COUNT 4u
+#define NT_LOOPS_TRAP_FIRE_FRAME 237u
+#define NT_LOOPS_TRAP_FIRE_COUNT 7u
+#define NT_LOOPS_REVIVE_CIRCLE_FRAME 244u
+#define NT_LOOPS_REVIVE_CIRCLE_COUNT 4u
+#define NT_LOOPS_LIGHTNING_FRAME 248u
+#define NT_LOOPS_LIGHTNING_COUNT 4u
+#define NT_LOOPS_EXPLODER_FRAME 252u
+#define NT_LOOPS_EXPLODER_COUNT 6u
+#define NT_LOOPS_RED_CAR_THROW_FRAME 258u
+#define NT_LOOPS_RED_CAR_THROW_COUNT 6u
+#define NT_LOOPS_POPO_REVIVE_AREA_FRAME 264u
+#define NT_LOOPS_POPO_REVIVE_AREA_COUNT 8u
+#define NT_LOOPS_POPO_REVIVE_FRAME 272u
+#define NT_LOOPS_POPO_REVIVE_COUNT 12u
+#define NT_LOOPS_POPO_PLASMA_HIT_FRAME 284u
+#define NT_LOOPS_POPO_PLASMA_HIT_COUNT 7u
+#define NT_LOOPS_POPO_PLASMA_TRAIL_FRAME 291u
+#define NT_LOOPS_POPO_PLASMA_TRAIL_COUNT 3u
+#define NT_LOOPS_CAR_INIT {"Car", 294, 1, 295, 3, 298, 1, 16, 16, 16, 16, 8, 8}
+#define NT_LOOPS_ENEMY_COUNT 7u
+#define NT_LOOPS_ENEMIES_INIT { {"Grunt", 0, 15, 15, 6, 21, 3, 24, 6, 0, 0, 0, 0, 12, 12, 12, 12, 12, 12, 12, 12, 0, 0, 0, 0, 0, 0, 0, 0}, {"Inspector", 30, 15, 45, 6, 51, 3, 54, 6, 0, 0, 0, 0, 12, 12, 12, 12, 12, 12, 12, 12, 0, 0, 0, 0, 0, 0, 0, 0}, {"Shielder", 60, 15, 75, 6, 81, 3, 84, 6, 0, 0, 0, 0, 12, 12, 12, 12, 12, 12, 12, 12, 0, 0, 0, 0, 0, 0, 0, 0}, {"EliteGrunt", 90, 15, 105, 6, 111, 3, 114, 6, 0, 0, 0, 0, 12, 12, 12, 12, 12, 12, 12, 12, 0, 0, 0, 0, 0, 0, 0, 0}, {"EliteInspector", 120, 15, 135, 6, 141, 3, 144, 6, 0, 0, 0, 0, 12, 12, 12, 12, 12, 12, 12, 12, 0, 0, 0, 0, 0, 0, 0, 0}, {"EliteShielder", 150, 15, 165, 6, 171, 3, 174, 6, 0, 0, 0, 0, 12, 12, 12, 12, 12, 12, 12, 12, 0, 0, 0, 0, 0, 0, 0, 0}, {"PopoFreak", 180, 10, 190, 6, 196, 3, 199, 6, 0, 0, 0, 0, 24, 24, 24, 24, 24, 24, 24, 24, 0, 0, 0, 0, 0, 0, 0, 0} }
 #define NT_BFX_TECHNO_INACTIVE_FRAME 0u
 #define NT_BFX_TECHNO_INACTIVE_COUNT 1u
 #define NT_BFX_TECHNO_INACTIVE_OX 55
@@ -699,10 +736,18 @@
 #define NT_BFX_ACTIVATE_FLAMESTART_COUNT 4u
 #define NT_BFX_ACTIVATE_FLAMESTART_OX 12
 #define NT_BFX_ACTIVATE_FLAMESTART_OY 30
-#define NT_BFX_ACTIVATE_ACTIVATE_FRAME 26u
+#define NT_BFX_ACTIVATE_FLAMEEND_FRAME 26u
+#define NT_BFX_ACTIVATE_FLAMEEND_COUNT 7u
+#define NT_BFX_ACTIVATE_FLAMEEND_OX 9
+#define NT_BFX_ACTIVATE_FLAMEEND_OY 31
+#define NT_BFX_ACTIVATE_ACTIVATE_FRAME 33u
 #define NT_BFX_ACTIVATE_ACTIVATE_COUNT 20u
 #define NT_BFX_ACTIVATE_ACTIVATE_OX 128
 #define NT_BFX_ACTIVATE_ACTIVATE_OY 91
+#define NT_BFX_ACTIVATE_DEATHLOOP_FRAME 53u
+#define NT_BFX_ACTIVATE_DEATHLOOP_COUNT 2u
+#define NT_BFX_ACTIVATE_DEATHLOOP_OX 125
+#define NT_BFX_ACTIVATE_DEATHLOOP_OY 94
 #ifndef NT_AREA_ATLASES_H
 #define NT_AREA_ATLASES_H
 #include <stddef.h>
@@ -944,6 +989,10 @@ typedef struct NtWeaponFxAtlas {
     uint16_t small_explosion_frame, small_explosion_count;
     uint16_t green_explosion_frame, green_explosion_count;
     uint16_t meat_explosion_frame, meat_explosion_count;
+    uint16_t scorchmark_frame, scorchmark_count;
+    uint16_t melt_splat_frame, melt_splat_count;
+    uint16_t melt_splat_big_frame, melt_splat_big_count;
+    uint16_t melt_ghost_frame, melt_ghost_count;
     uint16_t blood_streak_frame, blood_streak_count;
     uint16_t laser_start_frame, laser_start_count;
     uint16_t laser_end_frame, laser_end_count;
@@ -975,6 +1024,8 @@ typedef struct NtMutationAtlas {
     uint16_t skill_icon_hud_frame, skill_icon_hud_count;
     uint16_t strong_spirit_frame, strong_spirit_count;
     uint16_t strong_spirit_refill_frame, strong_spirit_refill_count;
+    uint16_t halo_frame, halo_count;
+    uint16_t fire_fly_frame, fire_fly_count;
     uint16_t hammer_head_frame, hammer_head_count;
     uint16_t hammer_head_near_frame, hammer_head_near_count;
     uint16_t gamma_guts_frame, gamma_guts_count;
@@ -992,6 +1043,7 @@ typedef struct NtMutationAtlas {
     uint16_t level_ultra_text_frame, level_ultra_text_count;
     uint16_t eg_icon_hud_frame, eg_icon_hud_count;
     uint16_t patience_icon_hud_frame, patience_icon_hud_count;
+    uint16_t floor_story_frame, floor_story_count;
 } NtMutationAtlas;
 typedef struct NtFontGlyph {
     uint16_t code;

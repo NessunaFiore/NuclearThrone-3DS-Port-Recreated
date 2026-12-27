@@ -54,7 +54,7 @@ static void update_boss_bandit(NtGame *game, NtGameBoss *b, const NtEntity *pl)
             b->vx -= cosf(rad) * 1.0f;
             b->vy += sinf(rad) * 1.0f;
             (void)queue_hostile_projectile(game, b->x, b->y,
-                b->aim_deg + rng_range(&game->rng, -15.0f, 15.0f), 8.0f, 3.0f, 3u);
+                b->aim_deg + rng_range(&game->rng, -15.0f, 15.0f), 8.0f, 3.0f, NT_FOE_SHOT_BULLET1);
         } else {
             emit_sfx(game, NT_SND_sndBigBanditStopShoot, NT_SFX_PLAY);
             b->alarm1 = (uint16_t)(60u + nt_rng_bounded(&game->rng, 10u));
@@ -101,7 +101,7 @@ static void update_boss_bandit(NtGame *game, NtGameBoss *b, const NtEntity *pl)
             dust->x = b->x + rng_range(&game->rng, -4.0f, 4.0f);
             dust->y = b->y + 4.0f + rng_range(&game->rng, 0.0f, 4.0f);
             dust->life_frames = 12u;
-            dust->bullet_hit = 19u;
+            dust->bullet_hit = NT_FX_DUST;
         }
         boss_motion_add(b, b->move_dir, 2.0f);
         boss_motion_add(b, b->aim_deg, 2.0f);
@@ -139,7 +139,7 @@ static unsigned bigdog_missiles(const NtGame *game)
     unsigned n = 0u;
     size_t i;
     for (i = 0u; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
-        if (game->projectile_used[i] && game->projectile_storage[i].hostile == 26u) ++n;
+        if (game->projectile_used[i] && game->projectile_storage[i].hostile == NT_FOE_SHOT_BIG_DOG_MISSILE) ++n;
     return n;
 }
 
@@ -220,7 +220,7 @@ static void update_boss_scrap(NtGame *game, NtGameBoss *b, const NtEntity *pl)
                 const float r = b->aim_deg * NT_PI / 180.0f;
                 (void)queue_hostile_projectile(game,
                     b->x + cosf(r) * 24.0f, b->y - sinf(r) * 16.0f,
-                    b->aim_deg, 2.0f, 3.0f, 3u);
+                    b->aim_deg, 2.0f, 3.0f, NT_FOE_SHOT_BULLET1);
                 b->aim_deg += step;
             }
             b->aim_deg = fmodf(b->aim_deg + 4.0f * (float)b->turn + 360.0f, 360.0f);

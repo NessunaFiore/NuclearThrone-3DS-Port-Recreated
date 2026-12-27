@@ -13,7 +13,7 @@
 #define BIT_ABILITY_PRESSED 0x10u
 #define BIT_ABILITY_HELD 0x20u
 #define BIT_PICKUP_PRESSED 0x40u
-#define BITS_ALL 0x7Fu
+#define BIT_AIM_MANUAL 0x80u /* every bit of the byte is now in use */
 
 static int8_t stick_to_byte(float value)
 {
@@ -42,20 +42,24 @@ void nt_input_encode(NtGameInput input, uint8_t out[NT_INPUT_PACKET_BYTES])
     out[4] = (uint8_t)((input.aim_valid ? BIT_AIM_VALID : 0u) | (input.fire_pressed ? BIT_FIRE_PRESSED : 0u) |
         (input.fire_held ? BIT_FIRE_HELD : 0u) | (input.change_weapon ? BIT_CHANGE_WEAPON : 0u) |
         (input.ability_pressed ? BIT_ABILITY_PRESSED : 0u) | (input.ability_held ? BIT_ABILITY_HELD : 0u) |
-        (input.pickup_pressed ? BIT_PICKUP_PRESSED : 0u));
-    out[5] = out[6] = out[7] = 0u; /* reserved */
+        (input.pickup_pressed ? BIT_PICKUP_PRESSED : 0u) |
+        (input.aim_manual ? BIT_AIM_MANUAL : 0u));
+    out[5] = input.aim_distance;
+    out[6] = out[7] = 0u; /* reserved */
 }
 
 bool nt_input_decode(const uint8_t in[NT_INPUT_PACKET_BYTES], NtGameInput *out)
 {
     NtGameInput result;
-    if ((in[4] & ~BITS_ALL) || in[5] || in[6] || in[7]) return false;
+    if (in[6] || in[7]) return false;
     if ((int8_t)in[0] == -128 || (int8_t)in[1] == -128) return false; /* -128 is never produced */
     memset(&result, 0, sizeof(result));
     result.move_x = (float)(int8_t)in[0] / STICK_SCALE;
     result.move_y = (float)(int8_t)in[1] / STICK_SCALE;
     result.aim_degrees = (float)((uint16_t)in[2] | ((uint16_t)in[3] << 8)) * 360.0f / AIM_STEPS;
+    result.aim_distance = in[5];
     result.aim_valid = (in[4] & BIT_AIM_VALID) != 0u;
+    result.aim_manual = (in[4] & BIT_AIM_MANUAL) != 0u;
     result.fire_pressed = (in[4] & BIT_FIRE_PRESSED) != 0u;
     result.fire_held = (in[4] & BIT_FIRE_HELD) != 0u;
     result.change_weapon = (in[4] & BIT_CHANGE_WEAPON) != 0u;

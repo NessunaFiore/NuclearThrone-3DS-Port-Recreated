@@ -127,10 +127,39 @@ static void test_etapa_c_crossbow_zero_spread_and_trail(void)
         }
     }
     for (i = 0; i < NT_GAME_DECOR_CAPACITY; ++i) {
-        if (g_game.decor_storage[i].life_frames && g_game.decor_storage[i].bullet_hit == 17u)
+        if (g_game.decor_storage[i].life_frames && g_game.decor_storage[i].bullet_hit == NT_FX_BOLT_TRAIL)
             found_trail = true;
     }
     assert(found_bolt && found_trail);
+}
+
+static const NtWeaponData *equip_arsenal_by_symbol(NtGame *game, const char *symbol);
+
+/* The Super Plasma Cannon is heard all the way down: 1 burst, its 4 children, then the 40 small balls. */
+static void test_plasma_children_are_heard(uint8_t laser_brain)
+{
+    const uint16_t burst = laser_brain ? NT_SND_sndPlasmaBigExplodeUpg : NT_SND_sndPlasmaBigExplode;
+    NtGameInput inp;
+    unsigned t, i, bursts = 0u, hits = 0u;
+    memset(&inp, 0, sizeof(inp));
+    make_open_room();
+    nt_game_init(&g_game, 0x51A5u);
+    nt_game_set_level(&g_game, g_tiles, 16u, 16u, 5u, 5u);
+    g_game.mutations[NT_MUT_LASER_BRAIN] = laser_brain;
+    equip_arsenal_by_symbol(&g_game, "wep_super_plasma_cannon");
+    inp.aim_valid = true;
+    inp.fire_pressed = true;
+    for (t = 0u; t < 300u; ++t) {
+        g_game.sfx.count = 0u;
+        nt_game_step(&g_game, inp);
+        inp.fire_pressed = false;
+        for (i = 0u; i < g_game.sfx.count; ++i) {
+            if (g_game.sfx.events[i].id == burst) ++bursts;
+            if (g_game.sfx.events[i].id == NT_SND_sndPlasmaHit) ++hits;
+        }
+    }
+    assert(bursts >= 2u); /* the huge one, then its children (several in a tick count once) */
+    assert(hits >= 1u);
 }
 
 static void test_etapa_c_plasma_accel_knockback_and_multitick(void)
@@ -196,7 +225,7 @@ static void test_etapa_c_shotgun_pointblank_bonus_and_shovel_lunge(void)
         bool found_lateral_shell = false;
         for (i = 0; i < NT_GAME_DECOR_CAPACITY; ++i) {
             const NtGameShell *sh = &g_game.decor_storage[i];
-            if (sh->life_frames && sh->bullet_hit == 0u) {
+            if (sh->life_frames && sh->bullet_hit == NT_FX_SHELL) {
                 /* Lateral ~100 deg means |vy| > |vx|! */
                 if (fabsf(sh->vy) > fabsf(sh->vx)) found_lateral_shell = true;
             }
@@ -372,11 +401,12 @@ static void test_etapa_efg_golden_nuke_and_etapa_h(void)
     inp.fire_pressed = true;
     nt_game_step(&g_game, inp);
     inp.fire_pressed = false;
-    for (t = 0; t < 5; ++t) nt_game_step(&g_game, inp);
+    /* Rocket/Create_0.gml: 5 ticks at speed 2, then +2 a tick */
+    for (t = 0; t < 7; ++t) nt_game_step(&g_game, inp);
     {
         bool accel_ok = false;
         for (i = 0; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
-            if (g_game.projectile_used[i] && g_game.projectile_storage[i].special_kind == 1u &&
+            if (g_game.projectile_used[i] && g_game.projectile_storage[i].special_kind == NT_SHOT_ROCKET &&
                 hypotf(g_game.projectile_storage[i].vx, g_game.projectile_storage[i].vy) >= 6.0f)
                 accel_ok = true;
         assert(accel_ok);
@@ -395,7 +425,7 @@ static void test_etapa_efg_golden_nuke_and_etapa_h(void)
     {
         bool steered_up = false;
         for (i = 0; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
-            if (g_game.projectile_used[i] && g_game.projectile_storage[i].special_kind == 16u &&
+            if (g_game.projectile_used[i] && g_game.projectile_storage[i].special_kind == NT_SHOT_NUKE &&
                 g_game.projectile_storage[i].vy < -2.0f)
                 steered_up = true;
         assert(steered_up);
@@ -452,7 +482,7 @@ static void test_etapa_efg_golden_nuke_and_etapa_h(void)
         NtGameProjectile *eb = (NtGameProjectile *)slot;
         assert(bh.index != UINT16_MAX && eb);
         memset(eb, 0, sizeof(*eb));
-        eb->x = pl->x + 16.0f; eb->y = pl->y; eb->vx = -1.0f; eb->hostile = 3u;
+        eb->x = pl->x + 16.0f; eb->y = pl->y; eb->vx = -1.0f; eb->hostile = NT_FOE_SHOT_BULLET1;
         inp.aim_degrees = 0.0f; inp.fire_pressed = true;
         nt_game_step(&g_game, inp);
         inp.fire_pressed = false;
@@ -608,7 +638,7 @@ static void test_rev4_etapa_d_and_e(void)
     inp.fire_pressed = false;
     slot = NT_GAME_PROJECTILE_CAPACITY;
     for (i = 0; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
-        if (g_game.projectile_used[i] && g_game.projectile_storage[i].special_kind == 2u) { slot = i; break; }
+        if (g_game.projectile_used[i] && g_game.projectile_storage[i].special_kind == NT_SHOT_CLUSTER_GRENADE) { slot = i; break; }
     assert(slot < NT_GAME_PROJECTILE_CAPACITY);
     assert(nt_game_trigger_projectile_impact(&g_game, slot));
     assert(g_game.debug_last_shot_children == 8u);
@@ -633,7 +663,7 @@ static void test_rev4_etapa_d_and_e(void)
         NtGameShell *tg = (NtGameShell *)nt_ring_push(&g_game.decor_ring);
         memset(tg, 0, sizeof(*tg));
         tg->x = pl->x + 12.0f; tg->y = pl->y;
-        tg->bullet_hit = 10u; tg->life_frames = 90u; tg->age_frames = 15u;
+        tg->bullet_hit = NT_FX_TOXIC_GAS; tg->life_frames = 90u; tg->age_frames = 15u;
     }
     equip_arsenal_by_symbol(&g_game, "wep_shovel");
     inp.aim_valid = true; inp.aim_degrees = 0.0f; inp.fire_pressed = true;
@@ -643,7 +673,7 @@ static void test_rev4_etapa_d_and_e(void)
     {
         size_t live_gas = 0u;
         for (i = 0; i < NT_GAME_DECOR_CAPACITY; ++i)
-            if (g_game.decor_storage[i].bullet_hit == 10u && g_game.decor_storage[i].life_frames > 0u) ++live_gas;
+            if (g_game.decor_storage[i].bullet_hit == NT_FX_TOXIC_GAS && g_game.decor_storage[i].life_frames > 0u) ++live_gas;
         assert(live_gas == 0u);
     }
 }
@@ -709,11 +739,256 @@ static void test_own_blast_death_names_the_killer(void)
     assert(g_game.death_source && strcmp(g_game.death_source, "Explosion") == 0);
 }
 
+/* A daily or weekly run: the same chest gives everyone the same weapons, whatever happened before. */
+static uint8_t g_wide[64u * 24u];
+
+/* A 64x24 room, wall from column `wall_x` on, player at (10,12) aiming right with the weapon. */
+static NtEntity *weapon_bench(unsigned weapon_id, unsigned wall_x)
+{
+    unsigned x, y, i;
+    size_t w;
+    for (y = 0u; y < 24u; ++y) for (x = 0u; x < 64u; ++x)
+        g_wide[y * 64u + x] = x == 0u || y == 0u || y == 23u || x >= wall_x ? NT_TILE_WALL : NT_TILE_FLOOR;
+    nt_game_init(&g_game, 77u);
+    nt_game_set_level(&g_game, g_wide, 64u, 24u, 10u, 12u);
+    g_game.debug_run_godmode = 1u;
+    for (w = 0u; w < nt_arsenal_weapon_count && nt_arsenal_weapons[w].id != weapon_id; ++w) {}
+    assert(w < nt_arsenal_weapon_count);
+    g_game.weapon_index = w;
+    for (i = 0u; i < 6u; ++i) g_game.ammo[i] = 200u;
+    return nt_entity_get(&g_game.entities, g_game.player);
+}
+
+static NtGameInput aim_right(bool fire, float move_x)
+{
+    NtGameInput in;
+    memset(&in, 0, sizeof(in));
+    in.aim_valid = true;
+    in.fire_pressed = in.fire_held = fire;
+    in.move_x = move_x;
+    return in;
+}
+
+static unsigned count_gas(void)
+{
+    unsigned i, n = 0u;
+    for (i = 0u; i < NT_GAME_DECOR_CAPACITY; ++i)
+        n += g_game.decor_storage[i].bullet_hit == NT_FX_TOXIC_GAS && g_game.decor_storage[i].life_frames != 0u;
+    return n;
+}
+
+static NtGameProjectile *first_shot(void)
+{
+    unsigned i;
+    for (i = 0u; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
+        if (g_game.projectile_used[i] && !g_game.projectile_storage[i].hostile) return &g_game.projectile_storage[i];
+    return NULL;
+}
+
+static void test_toxic_bolt_leaves_gas(void)
+{
+    unsigned t, id = 0u, i;
+    for (i = 0u; i < nt_arsenal_weapon_count; ++i)
+        if (strcmp(nt_arsenal_weapons[i].projectile_symbol, "ToxicBolt") == 0) id = nt_arsenal_weapons[i].id;
+    (void)weapon_bench(id, 16u);
+    for (t = 0u; t < 25u; ++t) nt_game_step(&g_game, aim_right(t == 0u, 0.0f));
+    assert(count_gas() == 0u); /* still stuck in the wall */
+    for (; t < 50u; ++t) nt_game_step(&g_game, aim_right(false, 0.0f));
+    assert(count_gas() == 15u);
+}
+
+static void test_sticky_grenade_rides_the_enemy(void)
+{
+    unsigned t, id = 0u, i;
+    NtEntity *pl, *foe = NULL;
+    NtGameProjectile *shot;
+    for (i = 0u; i < nt_arsenal_weapon_count; ++i)
+        if (strcmp(nt_arsenal_weapons[i].projectile_symbol, "StickyGrenade") == 0) id = nt_arsenal_weapons[i].id;
+    pl = weapon_bench(id, 60u);
+    assert(nt_game_spawn_enemy(&g_game, "Scorpion", pl->x + 60.0f, pl->y, 1u));
+    for (i = 0u; i < NT_GAME_ENEMY_CAPACITY; ++i)
+        if (g_game.enemy_used[i]) foe = nt_entity_get(&g_game.entities, g_game.enemy_storage[i].entity);
+    assert(foe);
+    const int hp = foe->hp;
+    nt_game_step(&g_game, aim_right(true, 0.0f));
+    for (t = 0u; t < 30u; ++t) nt_game_step(&g_game, aim_right(false, 0.0f));
+    shot = first_shot();
+    assert(shot && shot->grenade && shot->stick == NT_STICK_ENEMY && foe->hp == hp);
+    foe->x += 40.0f;
+    nt_game_step(&g_game, aim_right(false, 0.0f));
+    assert(fabsf(shot->x - foe->x) < 30.0f);
+    for (t = 0u; t < 45u; ++t) nt_game_step(&g_game, aim_right(false, 0.0f));
+    assert(foe->hp < hp || foe->state != NT_ENTITY_ALIVE);
+    /* and on a wall it waits for the fuse too */
+    pl = weapon_bench(id, 13u);
+    for (t = 0u; t < 40u; ++t) nt_game_step(&g_game, aim_right(t == 0u, 0.0f));
+    shot = first_shot();
+    assert(shot && shot->grenade && shot->stick == NT_STICK_WALL && shot->vx == 0.0f);
+}
+
+static void test_hyper_grenade_crosses_the_room(void)
+{
+    NtGameProjectile *shot;
+    NtEntity *pl = weapon_bench(54u, 24u);
+    nt_game_step(&g_game, aim_right(true, 0.0f));
+    nt_game_step(&g_game, aim_right(false, 0.0f));
+    shot = first_shot();
+    assert(shot && fabsf(shot->x - 24.0f * 32.0f) < 12.0f); /* far wall, 430 px away... */
+    pl = weapon_bench(54u, 24u);
+    assert(nt_game_spawn_enemy(&g_game, "Scorpion", pl->x + 200.0f, pl->y, 1u));
+    nt_game_step(&g_game, aim_right(true, 0.0f));
+    nt_game_step(&g_game, aim_right(false, 0.0f));
+    {
+        unsigned i;
+        for (i = 0u; i < NT_GAME_PROJECTILE_CAPACITY; ++i) /* ...but an enemy stops it first */
+            assert(!g_game.projectile_used[i] || g_game.projectile_storage[i].x < pl->x + 230.0f);
+    }
+}
+
+static void test_eyes_pushes_gas(void)
+{
+    NtGameShell *gas;
+    NtGameInput in = aim_right(false, 0.0f);
+    NtEntity *pl = weapon_bench(1u, 60u);
+    float before;
+    unsigned t;
+    nt_game_set_character(&g_game, 3u);
+    pl = nt_entity_get(&g_game.entities, g_game.player);
+    gas = (NtGameShell *)nt_ring_push(&g_game.decor_ring);
+    memset(gas, 0, sizeof(*gas));
+    gas->x = pl->x + 40.0f; gas->y = pl->y; gas->bullet_hit = NT_FX_TOXIC_GAS; gas->life_frames = 75u;
+    before = gas->x;
+    in.ability_held = in.ability_pressed = true;
+    for (t = 0u; t < 20u; ++t) nt_game_step(&g_game, in);
+    assert(gas->x > before + 15.0f);
+}
+
+static void test_energy_hammer_breaks_walls(void)
+{
+    unsigned t;
+    NtEntity *pl = weapon_bench(36u, 12u);
+    pl->x = 12.0f * 32.0f - 14.0f;
+    for (t = 0u; t < 10u; ++t) nt_game_step(&g_game, aim_right(t == 0u, 0.0f));
+    assert(g_game.tiles[12u * 64u + 12u] == NT_TILE_FLOOR);
+}
+
+static void test_disc_spares_a_running_owner(void)
+{
+    unsigned t;
+    NtEntity *pl = weapon_bench(18u, 60u);
+    const int hp = pl->hp;
+    g_game.debug_run_godmode = 0u;
+    for (t = 0u; t < 40u; ++t) nt_game_step(&g_game, aim_right(t == 0u, 1.0f));
+    assert(pl->hp == hp && first_shot() != NULL);
+}
+
+static void test_flames_stay_ahead_of_a_runner(void)
+{
+    unsigned t, i;
+    float far_ahead = 0.0f;
+    const NtEntity *pl = weapon_bench(50u, 60u);
+    for (t = 0u; t < 30u; ++t) nt_game_step(&g_game, aim_right(true, 1.0f));
+    for (i = 0u; i < NT_GAME_PROJECTILE_CAPACITY; ++i)
+        if (g_game.projectile_used[i]) far_ahead = fmaxf(far_ahead, g_game.projectile_storage[i].x - pl->x);
+    assert(far_ahead > 52.0f);
+}
+
+static void test_lil_hunter_bouncer_bounces_once(void)
+{
+    void *item = NULL;
+    NtHandle h;
+    NtGameProjectile *p;
+    unsigned t;
+    (void)weapon_bench(1u, 20u);
+    h = nt_pool_alloc(&g_game.projectile_pool, &item);
+    p = (NtGameProjectile *)item;
+    assert(p);
+    g_game.projectile_generations[h.index] = h.generation;
+    memset(p, 0, sizeof(*p));
+    p->hostile = NT_FOE_SHOT_LIL_HUNTER_BOUNCER; p->lifetime_ticks = 240u; p->damage = 3.0f;
+    p->x = 20.0f * 32.0f - 20.0f; p->y = 5.0f * 32.0f; p->vx = 3.0f; p->vy = -1.0f;
+    for (t = 0u; t < 10u; ++t) nt_game_step(&g_game, aim_right(false, 0.0f));
+    assert(g_game.projectile_used[h.index] && p->vx < 0.0f && p->vy < 0.0f); /* back from the wall */
+    for (t = 0u; t < 200u && g_game.projectile_used[h.index]; ++t) nt_game_step(&g_game, aim_right(false, 0.0f));
+    assert(t < 200u); /* the next wall ends it */
+}
+
+static void test_player_bouncer_bounces_once(void)
+{
+    unsigned t, i, id = 0u, turned = 0u;
+    const NtGameProjectile *p;
+    for (i = 0u; i < nt_arsenal_weapon_count; ++i)
+        if (strcmp(nt_arsenal_weapons[i].name, "BOUNCER SHOTGUN") == 0) id = nt_arsenal_weapons[i].id;
+    (void)weapon_bench(id, 16u);
+    for (t = 0u; t < 400u; ++t) {
+        nt_game_step(&g_game, aim_right(t == 0u, 0.0f));
+        p = first_shot();
+        if (p && p->vx < 0.0f) { turned = 1u; assert(p->walled); }
+        if (t && !p) break;
+    }
+    assert(turned && t < 400u);
+}
+
+static void test_seeded_chest_weapon(void)
+{
+    static NtGame game;
+    uint16_t first[3], again[3];
+    unsigned pass, i, n;
+    for (pass = 0u; pass < 2u; ++pass) {
+        uint16_t *out = pass ? again : first;
+        nt_game_init(&game, 99u);
+        for (i = 0u; i < (pass ? 500u : 0u); ++i) (void)nt_rng_next(&game.rng); /* another way of playing */
+        {
+            const NtEntity *pl = nt_game_player(&game);
+            NtGameInput input;
+            memset(&input, 0, sizeof(input));
+            assert(pl);
+            assert(nt_game_add_pickup(&game, NT_PICKUP_BIG_WEAPON_CHEST, pl->x, pl->y, 0.0f, 0u, 0));
+            nt_game_step(&game, input); /* opens on contact */
+        }
+        for (n = 0u, i = 0u; i < NT_GAME_PICKUP_CAPACITY && n < 3u; ++i)
+            if (game.pickup_used[i] && game.pickup_storage[i].type == NT_PICKUP_WEAPON)
+                out[n++] = game.pickup_storage[i].weapon_id;
+        assert(n == 3u);
+    }
+    for (i = 0u; i < 3u; ++i) assert(first[i] == again[i]);
+}
+
+/* Laser Brain, after the wiki: the Lightning Cannon hits for 50 and plasma keeps its own base damage. */
+static void test_laser_brain_damage(void)
+{
+    static const struct { const char *symbol; float plain, brain; } k[] = {
+        {"wep_lightning_cannon", 40.0f, 50.0f}, {"wep_plasma_gun", 4.0f, 4.0f},
+        {"wep_toxic_launcher", 15.0f, 15.0f}, {"wep_frog_pistol", 2.0f, 2.0f}, {"wep_plasma_cannon", 15.0f, 15.0f} };
+    unsigned i, brain;
+    size_t p;
+    for (i = 0u; i < 5u; ++i) for (brain = 0u; brain < 2u; ++brain) {
+        NtGameInput inp;
+        float damage = 0.0f;
+        memset(&inp, 0, sizeof(inp));
+        make_open_room();
+        nt_game_init(&g_game, 0x1B0u);
+        nt_game_set_level(&g_game, g_tiles, 16u, 16u, 5u, 5u);
+        g_game.mutations[NT_MUT_LASER_BRAIN] = (uint8_t)brain;
+        equip_arsenal_by_symbol(&g_game, k[i].symbol);
+        inp.aim_valid = true;
+        inp.fire_pressed = true;
+        nt_game_step(&g_game, inp);
+        for (p = 0u; p < NT_GAME_PROJECTILE_CAPACITY; ++p)
+            if (g_game.projectile_used[p] && !g_game.projectile_storage[p].hostile)
+                damage = g_game.projectile_storage[p].damage;
+        assert(damage == (brain ? k[i].brain : k[i].plain));
+    }
+}
+
 int main(void)
 {
+    test_laser_brain_damage();
     test_arsenal_table_and_weapon_room();
     test_etapa_c_crossbow_zero_spread_and_trail();
     test_etapa_c_plasma_accel_knockback_and_multitick();
+    test_plasma_children_are_heard(0u);
+    test_plasma_children_are_heard(1u);
     test_etapa_c_shotgun_pointblank_bonus_and_shovel_lunge();
     test_etapa_d_direct_bullets_shells_and_hq_variation();
     test_etapa_efg_golden_nuke_and_etapa_h();
@@ -721,6 +996,16 @@ int main(void)
     test_rev4_etapa_d_and_e();
     test_slug_bounces_and_dies_in_tight_walls();
     test_own_blast_death_names_the_killer();
+    test_toxic_bolt_leaves_gas();
+    test_sticky_grenade_rides_the_enemy();
+    test_hyper_grenade_crosses_the_room();
+    test_eyes_pushes_gas();
+    test_energy_hammer_breaks_walls();
+    test_disc_spares_a_running_owner();
+    test_flames_stay_ahead_of_a_runner();
+    test_lil_hunter_bouncer_bounces_once();
+    test_player_bouncer_bounces_once();
+    test_seeded_chest_weapon();
     printf("test_arsenal: PASS (all 119 weapons, 5 Desert rooms, Rev 4 Etapas B-E)\n");
     return 0;
 }

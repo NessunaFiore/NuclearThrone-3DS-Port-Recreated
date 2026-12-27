@@ -28,6 +28,7 @@ typedef enum NtSettingId {
     NT_SETTING_TOUCH_CARD, /* added: tap the weapon card to swap or pick up; 0 or 100 (on by default) */
     NT_SETTING_COOP_COLOR, /* this player's co-op colour (global.player_color): 0 auto, 1.. a preset */
     NT_SETTING_TUTORIAL, /* game_tutorial: the next new run is the lesson */
+    NT_SETTING_ASPECT, /* added: top screen 0 = whole 3DS screen, 1 = 4:3 with side art */
     NT_SETTING_COUNT
 } NtSettingId;
 
