@@ -34,3 +34,6 @@ __pycache__/
 .wrangler/
 .dev.vars
 !meta/banner.wav
+/server/
+/ENEMY_POPULATION_STATS.md
+/LEVELGEN_STATS.md
