@@ -5,6 +5,9 @@
 ![devkitARM](https://img.shields.io/badge/Toolchain-devkitARM_%2F_libctru-orange)
 ![License](https://img.shields.io/badge/License-GPL--3.0-green)
 [![Upstream Base](https://img.shields.io/badge/Based_on-nt--recreated--public-blue?logo=github)](https://github.com/toarch7/nt-recreated-public)
+[![Discord](https://img.shields.io/badge/Discord-Feedback_%26_suggestions-5865F2?logo=discord&logoColor=white)](https://discord.gg/xrJRJNa2YW)
+
+**Feedback and suggestions:** [join my Discord server](https://discord.gg/xrJRJNa2YW) to report bugs or share ideas for the project.
 
 **[English](#english) | [Español](#español)**
 

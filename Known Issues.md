@@ -19,6 +19,7 @@ Problems in the **current release**, ordered by priority. A box is ticked when i
 - [x] Slugs can hang from a wall in very tight spaces instead of disappearing.
 - [x] Touching the Throne before it stands up hurts you; it should only wake it.
 - [x] Pressing fire just as you die restarts the level with full health and without the boss, instead of showing the game over screen.
+- [ ] Entering sleep mode on the mutation screen can leave you on an invisible main menu.
 
 ## Medium priority
 
@@ -60,6 +61,11 @@ Problems in the **current release**, ordered by priority. A box is ticked when i
 - [x] The toxic gas from the Toxic Launcher is not drawn.
 - [x] The main menu music stops instead of looping.
 - [x] Crystal's shield reflects the Throne's big green balls instead of breaking them.
+- [ ] Headless Chicken only fires the first bullet of burst weapons such as the Assault Rifle.
+- [ ] After a weekly run, a mutant you have not unlocked stays selected in the other modes.
+- [ ] The camera does not lean toward where you aim, as it does in the original.
+- [ ] A shot pressed just before the weapon finishes reloading is lost.
+- [ ] Dying to Big Bandit's dash shows Big Dog as the cause of death.
 
 ## Low priority
 
@@ -91,6 +97,16 @@ Problems in the **current release**, ordered by priority. A box is ticked when i
 - [x] Splinters stuck in enemies use the wrong sprite.
 - [x] The Assassins don't show their fake death animation.
 - [x] The Last Wish flower has no sound, is drawn under corpses and can kill you at 1 HP.
+- [ ] Y.V's horn still sounds in the menus after the run ends.
+- [ ] A boss's voice line keeps playing if you press retry or menu right after dying.
+- [ ] The bullets of the Oasis mines do not fade out.
+- [ ] The destroyed television in the HQ turns into a white box.
+- [ ] IDPD portals are drawn over the officers coming out of them.
+- [ ] In co-op, only one mutant is seen spinning into the portal.
+- [ ] The light beam of the Vault is missing, and so are some of its floor tiles.
+- [ ] The pillars of HQ 3 are misplaced.
+- [ ] Crystal's shield is drawn too low, the Juggernaut crystals are missing and the teleport leaves no sparks.
+- [ ] Rogue's Portal Strike icon is blurry and not aligned with the health bar.
 
 ## Missing content
 
