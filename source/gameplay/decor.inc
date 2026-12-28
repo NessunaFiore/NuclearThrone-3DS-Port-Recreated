@@ -1,5 +1,18 @@
 /* Shells, smoke, dust and every other short effect of the decor ring. Part of nt_gameplay.c: it is included from there and is not compiled on its own. */
 
+static bool inside_shield(const NtGame *game, float x, float y)
+{
+    size_t i;
+    for (i = 0u; i < NT_GAME_ENEMY_CAPACITY; ++i) {
+        const NtGameEnemy *e = &game->enemy_storage[i];
+        const NtEntity *body;
+        if (!game->enemy_used[i] || !e->active || e->dead || !shield_is_up(e)) continue;
+        body = nt_entity_get_const(&game->entities, e->entity);
+        if (body && hypotf(body->x - x, body->y - y) <= 24.0f) return true;
+    }
+    return false;
+}
+
 static bool step_toxic_gas(NtGame *game, NtGameShell *shell)
 {
     if (shell->bullet_hit == NT_FX_TOXIC_GAS) {
@@ -7,6 +20,10 @@ static bool step_toxic_gas(NtGame *game, NtGameShell *shell)
            then deals 1 dmg every 10 ticks to player & non-toxic-immune enemies. */
         shell->x += shell->vx; shell->y += shell->vy;
         shell->vx *= 0.98f; shell->vy *= 0.98f;
+        if (inside_shield(game, shell->x, shell->y)) { /* PopoShield/Collision_projectile.gml */
+            shell->age_frames = shell->life_frames; /* gone */
+            return true;
+        }
         if (shell->age_frames >= 10u && (shell->age_frames % 10u) == 0u) {
             size_t ei;
             if (!game->debug_map_active)
@@ -166,6 +183,14 @@ static void update_decor(NtGame *game)
         if (shell->bullet_hit == NT_FX_CURSE) { /* Curse: friction 0.005 */
             shell->x += shell->vx; shell->y += shell->vy;
             shell->vx *= 0.995f; shell->vy *= 0.995f;
+            shell->age_frames++;
+            continue;
+        }
+        if (shell->bullet_hit == NT_FX_OASIS_BUBBLE) { /* Bubble/Create_0: friction 0.02, gravity 0.08 up */
+            const float v = hypotf(shell->vx, shell->vy), left = v > 0.02f ? (v - 0.02f) / v : 0.0f;
+            shell->vx *= left;
+            shell->vy = shell->vy * left - 0.08f;
+            shell->x += shell->vx; shell->y += shell->vy;
             shell->age_frames++;
             continue;
         }

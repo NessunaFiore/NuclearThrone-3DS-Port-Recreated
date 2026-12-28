@@ -71,6 +71,7 @@ static bool draw_enemy_bullet1_group(NtDrawArgs *self)
             case NT_GAME_DRAW_ELITE_SHIELD_END: frame = NT_EXTRA_ELITE_SHIELD_END_FRAME; count = NT_EXTRA_ELITE_SHIELD_END_COUNT; break;
             case NT_GAME_DRAW_PLAYER_BUBBLE: frame = NT_EXTRA_BUBBLE_FRAME; count = NT_EXTRA_BUBBLE_COUNT; break;
             case NT_GAME_DRAW_BUBBLE_POP: frame = NT_EXTRA_BUBBLE_POP_FRAME; count = NT_EXTRA_BUBBLE_POP_COUNT; break;
+            case NT_GAME_DRAW_OASIS_BUBBLE: frame = NT_EXTRA_OASIS_BUBBLE_FRAME; count = NT_EXTRA_OASIS_BUBBLE_COUNT; break;
             case NT_GAME_DRAW_POPO_NADE: frame = atlas->popo_nade_frame; count = atlas->popo_nade_count; break;
             case NT_GAME_DRAW_ENEMY_FLAK: frame = NT_EXTRA_ENEMY_FLAK_FRAME; count = NT_EXTRA_ENEMY_FLAK_COUNT; break; /* every area (BuffGator lives outside the Sewers) */
             case NT_GAME_DRAW_BIG_GUARDIAN_BULLET: frame = atlas->big_guardian_bullet_frame; count = atlas->big_guardian_bullet_count; break;
@@ -83,7 +84,7 @@ static bool draw_enemy_bullet1_group(NtDrawArgs *self)
         const C2D_SpriteSheet fx_sheet = (kind == NT_GAME_DRAW_ELITE_FLAME ||
             kind == NT_GAME_DRAW_POPO_SHIELD_END || kind == NT_GAME_DRAW_ELITE_SHIELD_END ||
             kind == NT_GAME_DRAW_PLAYER_BUBBLE || kind == NT_GAME_DRAW_BUBBLE_POP ||
-            kind == NT_GAME_DRAW_ENEMY_FLAK) ?
+            kind == NT_GAME_DRAW_ENEMY_FLAK || kind == NT_GAME_DRAW_OASIS_BUBBLE) ?
             extra_sheet() : shared ? shared : g_sheet;
         if (atlas && g_sheet && fx_sheet && count) {
             /* PopoShield/Other_7.gml:9-10: shield appear plays ONCE and holds on last frame (never loops!).
@@ -115,7 +116,7 @@ static bool draw_enemy_bullet1_group(NtDrawArgs *self)
                 C2D_SpriteSetCenter(&sprite, 0.5f, 0.5f);
                 C2D_SpriteSetPos(&sprite, sx, sy);
                 C2D_SpriteSetScale(&sprite, NT_WORLD_SCALE, NT_WORLD_SCALE);
-                if (kind != NT_GAME_DRAW_PLAYER_BUBBLE && kind != NT_GAME_DRAW_BUBBLE_POP &&
+                if (kind != NT_GAME_DRAW_PLAYER_BUBBLE && kind != NT_GAME_DRAW_BUBBLE_POP && kind != NT_GAME_DRAW_OASIS_BUBBLE &&
                     kind != NT_GAME_DRAW_POPO_SHIELD && kind != NT_GAME_DRAW_ELITE_SHIELD &&
                     kind != NT_GAME_DRAW_INSPECTOR_CONTROL && kind != NT_GAME_DRAW_POPO_NADE)
                     C2D_SpriteSetRotation(&sprite, -angle * 0.01745329252f);

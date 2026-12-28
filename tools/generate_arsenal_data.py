@@ -175,7 +175,7 @@ PROJ_SPRITE_LIST = [
     "sprLightningBall", "sprPlasmaBall", "sprPlasmaBallBig", "sprPlasmaBallHuge",
     "sprSlash", "sprHeavySlash", "sprMegaSlash", "sprEnergySlash", "sprHeavyEnergySlash",
     "sprBloodSlash", "sprLightningSlash", "sprUltraSlash", "sprShank", "sprEnergyShank",
-    "sprScorpionBullet", "sprGunGunFire", "sprRogueBullet",
+    "sprScorpionBullet", "sprGunGunFire", "sprRogueBullet", "sprBouncerShell",
 ]
 PROJ_SPRITE_ID = {name: i + 1 for i, name in enumerate(PROJ_SPRITE_LIST)}
 

@@ -587,6 +587,27 @@ static void test_gamma_guts_contact(void)
     }
 }
 
+/* GammaGuts/Collision_enemy.gml excludes only the Van and FrogEgg: bosses take the 6 damage too. */
+static void test_gamma_guts_hurts_bosses(void)
+{
+    static uint8_t tiles[32u * 32u];
+    NtGameInput in;
+    NtEntity *pl;
+    NtHandle boss;
+    int hp;
+    memset(&in, 0, sizeof(in));
+    memset(tiles, NT_TILE_FLOOR, sizeof(tiles));
+    nt_game_init(&g_game, 0x6A34u);
+    nt_game_set_level(&g_game, tiles, 32u, 32u, 16u, 16u);
+    assert(nt_game_apply_mutation_direct(&g_game, NT_MUT_GAMMA_GUTS));
+    pl = nt_entity_get(&g_game.entities, g_game.player);
+    boss = nt_game_spawn_boss(&g_game, NT_BOSS_TECHNOMANCER, pl->x, pl->y, 0u);
+    assert(boss.index != UINT16_MAX);
+    hp = g_game.boss_storage[boss.index].hp;
+    nt_game_step(&g_game, in);
+    assert(g_game.boss_storage[boss.index].hp < hp);
+}
+
 /* SnowBotCar/Destroy_0.gml: the car it carries stays behind when it dies. */
 static void test_snowbot_car_drops_car(void)
 {
@@ -938,6 +959,7 @@ int main(void)
     test_hostile_horror_shoots_and_unlocks();
     test_snowbot_car_drops_car();
     test_gamma_guts_contact();
+    test_gamma_guts_hurts_bosses();
     test_stuck_bolt_preserves_impact_angle();
     test_rads_spawn_attract_pickup_and_levels();
     test_mutation_offers_determinism_heavy_heart_and_atlas();

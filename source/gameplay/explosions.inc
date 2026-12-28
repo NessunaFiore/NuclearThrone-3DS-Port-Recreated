@@ -177,6 +177,17 @@ static void push_blasts(NtGame *game)
     }
 }
 
+static void request_prop_blast(NtGame *game, float x, float y, float rad, float dmg)
+{
+    unsigned n = game->explo_prop_count;
+    if (n >= NT_EXPLO_PROP_CAPACITY) return;
+    game->explo_props[n].x = x;
+    game->explo_props[n].y = y;
+    game->explo_props[n].rad = rad;
+    game->explo_props[n].dmg = dmg;
+    game->explo_prop_count = (uint8_t)(n + 1u);
+}
+
 static void update_blasts(NtGame *game)
 {
     size_t i;
@@ -189,17 +200,16 @@ static void update_blasts(NtGame *game)
         if (blast_live_at(b, (unsigned)nt_explosion_data[b->kind].life_frames - 1u - b->ticks))
             blast_apply(game, (NtExplosionKind)b->kind, b->x, b->y, b->hurts_player != 0u);
     }
-    /* Props take one blast per tick (the platform reads a single request). */
-    for (i = 0u; i < NT_GAME_BLAST_CAPACITY && !game->explo_prop_pending; ++i) {
-        const NtGameBlast *b = &game->blasts[(game->blast_prop_turn + i) % NT_GAME_BLAST_CAPACITY];
+    /* Every live blast reaches the props; the ones past the capacity take their turn next tick. */
+    for (i = 0u; i < NT_GAME_BLAST_CAPACITY && game->explo_prop_count < NT_EXPLO_PROP_CAPACITY; ++i) {
+        const size_t at = (game->blast_prop_turn + i) % NT_GAME_BLAST_CAPACITY;
+        const NtGameBlast *b = &game->blasts[at];
         if (!b->ticks || !blast_live_at(b,
                 (unsigned)nt_explosion_data[b->kind].life_frames - 1u - b->ticks)) continue;
-        game->explo_prop_pending = 1u;
-        game->explo_prop_x = b->x;
-        game->explo_prop_y = b->y;
-        game->explo_prop_rad = nt_explosion_data[b->kind].radius + 6.0f;
-        game->explo_prop_dmg = nt_explosion_data[b->kind].damage;
-        game->blast_prop_turn = (uint8_t)((game->blast_prop_turn + i + 1u) % NT_GAME_BLAST_CAPACITY);
+        request_prop_blast(game, b->x, b->y, nt_explosion_data[b->kind].radius + 6.0f,
+            nt_explosion_data[b->kind].damage);
+        if (game->explo_prop_count == NT_EXPLO_PROP_CAPACITY)
+            game->blast_prop_turn = (uint8_t)((at + 1u) % NT_GAME_BLAST_CAPACITY);
     }
 }
 
@@ -223,11 +233,7 @@ static void spawn_blast(NtGame *game, float x, float y, NtExplosionKind kind, bo
         game->debug_last_explo_wall_rad = spec->destroys_walls ? eff_radius : 0.0f;
         game->debug_last_explo_ticks = 30u;
         if (blast_always_live((uint8_t)kind)) {
-            game->explo_prop_pending = 1u;
-            game->explo_prop_x = x;
-            game->explo_prop_y = y;
-            game->explo_prop_rad = eff_radius + 6.0f;
-            game->explo_prop_dmg = spec->damage;
+            request_prop_blast(game, x, y, eff_radius + 6.0f, spec->damage);
         }
         /* PizzaEntrance/Collision_Explosion.gml: explosion on 2-1 grate opens Pizza Sewers (102)! */
         (void)nt_game_trigger_pizza_grate(game, x, y, eff_radius + 8.0f);

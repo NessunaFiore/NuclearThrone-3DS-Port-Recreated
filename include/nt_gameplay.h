@@ -195,7 +195,7 @@ typedef enum NtGameDrawKind {
     /* floor marks and MeltGhost */
     NT_GAME_DRAW_SCORCHMARK = 133, NT_GAME_DRAW_MELT_SPLAT = 134,
     NT_GAME_DRAW_MELT_SPLAT_BIG = 135, NT_GAME_DRAW_MELT_GHOST = 136,
-    NT_GAME_DRAW_FISH_BOOST = 137
+    NT_GAME_DRAW_FISH_BOOST = 137, NT_GAME_DRAW_OASIS_BUBBLE = 138
 } NtGameDrawKind;
 
 typedef enum NtExplosionKind {
@@ -311,6 +311,7 @@ typedef struct NtGameInput {
 #define NT_GAME_LASER_CAPACITY 32
 /* A live Explosion instance: it damages on every tick of its animation (Explosion/Collision_hitme.gml). */
 #define NT_GAME_BLAST_CAPACITY 48
+#define NT_EXPLO_PROP_CAPACITY 8
 /* fx: 1 + the decor slot that draws it (0 = none), so the picture moves with it. */
 typedef struct NtGameBlast { float x, y; uint8_t kind, ticks, hurts_player, fresh, fx; } NtGameBlast;
 
@@ -354,7 +355,7 @@ enum {
     NT_FX_ELITE_SHIELD_END, NT_FX_BUBBLE_POP, NT_FX_ACID_STREAK = 50, NT_FX_FROG_HEAL, NT_FX_HEAVY_SHELL,
     NT_FX_LIGHTNING_SPAWN, NT_FX_LIGHTNING_HIT, NT_FX_DISC_TRAIL, NT_FX_LASER_BRAIN, NT_FX_GOLD_SPARKLE,
     NT_FX_CURSE, NT_FX_IMPACT, NT_FX_HEAL, NT_FX_LASER_SPARK, NT_FX_THROW_HIT, NT_FX_BOLT_STICK,
-    NT_FX_FISH_BOOST
+    NT_FX_FISH_BOOST, NT_FX_OASIS_BUBBLE
 };
 
 enum { NT_STICK_NONE, NT_STICK_WALL, NT_STICK_ENEMY, NT_STICK_BOSS };
@@ -368,6 +369,7 @@ typedef struct NtGameProjectile {
     uint16_t lifetime_ticks;
     uint8_t ammo_type, bouncing, fading, hostile, grenade, bolt, plasma, stuck;
     uint8_t area_effect, plasma_impact, slash, visual_kind;
+    uint8_t reflected; /* sent back by an IDPD shield: hurts players, still looks like itself */
     uint8_t bouncer, flak, special_kind, proj_sprite_id;
     uint8_t walled; /* Slash/Collision_Wall.gml */
     uint8_t one_bounce; /* BouncerBullet/Create_0.gml: bounce = 1, the second wall ends it (`walled`) */
@@ -483,6 +485,7 @@ typedef struct NtGameEnemy {
     uint8_t wkick; /* gun recoil, -1 per frame */
     uint8_t voiced; /* one-shot line already said */
     uint8_t anim_extra_ticks; /* DogGuardian landing / SnowBot car lift */
+    uint8_t shield_ticks; /* PopoShield / EliteShield alarm[0], counting down from 60 */
 } NtGameEnemy;
 
 typedef struct NtGameCorpse {
@@ -538,7 +541,8 @@ typedef enum NtPlayerFxKind {
     NT_PFX_LUCKY_SHOT = 7,
     NT_PFX_RABBIT_PAW = 8,
     NT_PFX_IMPACT_WRISTS = 9,
-    NT_PFX_GAMMA_BLAST = 10
+    NT_PFX_GAMMA_BLAST = 10,
+    NT_PFX_CHICKEN_RETURN = 11 /* AnimParticle sprChickenB */
 } NtPlayerFxKind;
 
 typedef struct NtPlayerFx {
@@ -923,8 +927,8 @@ typedef struct NtGame {
     float portal_shock_x, portal_shock_y;
     struct { float x0, y0, x1, y1, r; int16_t dmg; } beam_props[12]; /* beams that reach props (main loop drains) */
     uint8_t beam_prop_count;
-    uint8_t explo_prop_pending;
-    float explo_prop_x, explo_prop_y, explo_prop_rad, explo_prop_dmg;
+    uint8_t explo_prop_count; /* blasts the platform still has to apply to the props */
+    struct { float x, y, rad, dmg; } explo_props[NT_EXPLO_PROP_CAPACITY];
     float debug_dummy_x, debug_dummy_y;
     const char *debug_enemy_name;
     uint8_t debug_tiles[NT_GAME_DEBUG_CELL_W * NT_GAME_DEBUG_CELL_H];

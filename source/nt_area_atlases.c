@@ -628,10 +628,11 @@ const NtWeaponAtlasEntry nt_proj_atlas_entries[] = {
     {55u, "sprScorpionBullet", 1105, 2, 8, 8},
     {56u, "sprGunGunFire", 1107, 12, 8, 8},
     {57u, "sprRogueBullet", 1119, 2, 6, 8},
+    {58u, "sprBouncerShell", 1121, 2, 8, 8},
 };
 const size_t nt_proj_atlas_count = sizeof(nt_proj_atlas_entries) / sizeof(nt_proj_atlas_entries[0]);
 const NtWeaponFxAtlas nt_weapon_fx_atlas = {"romfs:/gfx/nt3ds_weapons.t3x", 860, 1, 861, 3, 864, 1, 865, 5, 870, 5, 875, 5, 880, 5, 885, 7, 892, 1, 893, 7, 900, 9, 909, 6, 915, 1, 916, 5, 921, 5, 926, 11, 937, 7, 944, 8, 952, 8, 960, 4, 964, 4, 968, 1, 969, 5, 974, 1, 975, 4, 979, 1, 980, 8};
-const NtMutationAtlas nt_mutation_atlas = {"romfs:/gfx/nt3ds_mutations.t3x", 0, 7, 7, 7, 14, 6, 20, 9, 29, 8, 37, 12, 49, 17, 66, 1, 67, 1, 68, 16, 84, 3, 87, 3, 90, 4, 94, 30, 124, 30, 154, 9, 163, 12, 175, 1, 176, 13, 189, 5, 194, 3, 197, 8, 205, 3, 208, 1, 209, 1, 210, 11, 221, 7, 228, 8, 236, 8, 244, 7, 251, 5, 256, 48, 304, 2, 306, 3, 309, 52, 361, 1, .floor_story_frame = 362, .floor_story_count = 16};
+const NtMutationAtlas nt_mutation_atlas = {"romfs:/gfx/nt3ds_mutations.t3x", 0, 7, 7, 7, 14, 6, 20, 9, 29, 8, 37, 12, 49, 17, 66, 1, 67, 1, 68, 16, 84, 3, 87, 3, 90, 4, 94, 30, 124, 30, 154, 9, 163, 12, 175, 1, 176, 13, 189, 5, 194, 3, 197, 8, 205, 3, 208, 6, 214, 1, 215, 1, 216, 11, 227, 7, 234, 8, 242, 8, 250, 7, 257, 5, 262, 48, 310, 2, 312, 3, 315, 52, 367, 1, .floor_story_frame = 368, .floor_story_count = 16};
 const char *const nt_font_atlas_romfs_path = "romfs:/gfx/nt3ds_font.t3x";
 const NtFontGlyph nt_font_glyphs[] = {
     {32u, 0u, 8u, 8u, 0, 8u},

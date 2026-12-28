@@ -1,7 +1,7 @@
 #include "nt_weapon_data.h"
 
 /* Auto-generated 1:1 from nt-recreated-public by tools/generate_arsenal_data.py (Hito 6). */
-const char * const nt_proj_sprite_names[NT_PROJ_SPRITE_COUNT] = { "sprBullet1", "sprBullet2", "sprHeavyBullet", "sprUltraBullet", "sprUltraShell", "sprBouncerBullet", "sprSlugBullet", "sprHeavySlug", "sprFlakBullet", "sprSuperFlakBullet", "sprFireShell", "sprBolt", "sprBoltGold", "sprToxicBolt", "sprHeavyBolt", "sprUltraBolt", "sprSplinter", "sprSeeker", "sprDisc", "sprGoldDisc", "sprGrenade", "sprGoldGrenade", "sprHeavyNade", "sprPopoNade", "sprUltraGrenade", "sprClusterNade", "sprMininade", "sprStickyGrenade", "sprToxicGrenade", "sprBloodGrenade", "sprBloodBall", "sprRocket", "sprGoldRocket", "sprNuke", "sprGoldNuke", "sprFlare", "sprFlameBall", "sprTrapFire", "sprLaser", "sprLightning", "sprLightningBall", "sprPlasmaBall", "sprPlasmaBallBig", "sprPlasmaBallHuge", "sprSlash", "sprHeavySlash", "sprMegaSlash", "sprEnergySlash", "sprHeavyEnergySlash", "sprBloodSlash", "sprLightningSlash", "sprUltraSlash", "sprShank", "sprEnergyShank", "sprScorpionBullet", "sprGunGunFire", "sprRogueBullet" };
+const char * const nt_proj_sprite_names[NT_PROJ_SPRITE_COUNT] = { "sprBullet1", "sprBullet2", "sprHeavyBullet", "sprUltraBullet", "sprUltraShell", "sprBouncerBullet", "sprSlugBullet", "sprHeavySlug", "sprFlakBullet", "sprSuperFlakBullet", "sprFireShell", "sprBolt", "sprBoltGold", "sprToxicBolt", "sprHeavyBolt", "sprUltraBolt", "sprSplinter", "sprSeeker", "sprDisc", "sprGoldDisc", "sprGrenade", "sprGoldGrenade", "sprHeavyNade", "sprPopoNade", "sprUltraGrenade", "sprClusterNade", "sprMininade", "sprStickyGrenade", "sprToxicGrenade", "sprBloodGrenade", "sprBloodBall", "sprRocket", "sprGoldRocket", "sprNuke", "sprGoldNuke", "sprFlare", "sprFlameBall", "sprTrapFire", "sprLaser", "sprLightning", "sprLightningBall", "sprPlasmaBall", "sprPlasmaBallBig", "sprPlasmaBallHuge", "sprSlash", "sprHeavySlash", "sprMegaSlash", "sprEnergySlash", "sprHeavyEnergySlash", "sprBloodSlash", "sprLightningSlash", "sprUltraSlash", "sprShank", "sprEnergyShank", "sprScorpionBullet", "sprGunGunFire", "sprRogueBullet", "sprBouncerShell" };
 
 const NtWeaponData nt_slice_weapons[] = {
  {1u, "wep_revolver", "REVOLVER", 1u, 1u, false, 6u, -1, "sprRevolver",
@@ -481,7 +481,7 @@ const NtWeaponData nt_arsenal_weapons[] = {
   "scripts/macros_general/macros_general.gml:476; scripts/scrWeapons/scrWeapons.gml:1127-1371", "scripts/scrFire/scrFire.gml:857", "objects/BouncerBullet/Create_0.gml:4",
   0.0f, 0.0f, 320.0f, 0u, 1u, 0u, 0u, false, false, false, true},
  {117u, "wep_bouncer_shotgun", "BOUNCER SHOTGUN", 1u, 6u, true, 18u, 6, "sprBouncerShotgun",
-  "BouncerBullet", "sprBouncerBullet", 6u, 6.0f, 6.0f, 3.0f, 4.0f, 4.0f, 7u, 0.0f, 5.0f, "sndBouncerShotgun",
+  "BouncerBullet", "sprBouncerShell", 58u, 6.0f, 6.0f, 3.0f, 4.0f, 4.0f, 7u, 0.0f, 5.0f, "sndBouncerShotgun",
   "scripts/macros_general/macros_general.gml:477; scripts/scrWeapons/scrWeapons.gml:1136-1372", "scripts/scrFire/scrFire.gml:865", "objects/BouncerBullet/Create_0.gml:4",
   0.0f, 10.0f, 320.0f, 1u, 1u, 0u, 0u, false, false, false, true},
  {118u, "wep_hyper_slugger", "HYPER SLUGGER", 2u, 1u, false, 10u, 15, "sprHyperSlugger",

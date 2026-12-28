@@ -188,17 +188,27 @@ static void update_boss_nothing2(NtGame *game, NtGameBoss *b, const NtEntity *pl
 
 /* Van/Other_10 + Collision_Wall: the whole mskVan box destroys walls as it moves; wallbreak = 24 GML walls
    (16 px), which is 6 of the port's 32 px tiles. Once spent, or once the doors open, drivespeed drops 1 per step. */
+/* Van/Collision_Wall.gml runs every step, moving or parked: its box is -37..36 by -22..21. */
+static void van_clear_walls(NtGame *game, const NtGameBoss *b)
+{
+    clear_walls_box(game, b->x - 15.0f, b->y, 22.0f);
+    clear_walls_box(game, b->x + 15.0f, b->y, 22.0f);
+}
+
 static void van_drive(NtGame *game, NtGameBoss *b)
 {
     float nx;
     int tx, ty;
     if (b->phase >= 2u || b->bounces == 0u)
         b->vx = fabsf(b->vx) <= 1.0f ? 0.0f : b->vx - (b->vx > 0.0f ? 1.0f : -1.0f);
+    van_clear_walls(game, b);
     if (b->vx == 0.0f) return;
     if (boss_snared(game, b)) return; /* Tangle/Collision_enemy.gml puts it back every tick: it stays put */
     nx = b->x + b->vx;
-    if (nx < (float)NT_GAME_TILE_SIZE ||
-        (game->map_width && nx > (float)(game->map_width - 1u) * NT_GAME_TILE_SIZE)) {
+    /* The border tiles cannot be broken: stop while the whole box is still inside them. */
+    if ((b->vx < 0.0f && nx - 37.0f < (float)NT_GAME_TILE_SIZE) ||
+        (b->vx > 0.0f && game->map_width &&
+         nx + 37.0f > (float)(game->map_width - 1u) * NT_GAME_TILE_SIZE)) {
         b->vx = 0.0f;
         return;
     }
@@ -986,6 +996,8 @@ static void update_bosses(NtGame *game)
             if (bd && bd->contact_damage > 0u && !game->debug_map_active &&
                 b->boss_id != NT_BOSS_BANDIT && !(b->boss_id == NT_BOSS_VAN && b->phase != 0u) &&
                 !b->sleeping && b->z >= -8.0f &&
+                !(b->boss_id == NT_BOSS_NOTHING && b->phase != 3u) && /* NothingInactive: meleedamage 0 */
+                !(b->hp <= 6 && nt_game_has_mutation(game, NT_MUT_GAMMA_GUTS)) &&
                 boss_point_in_hitbox(b, pl->x, pl->y, 6.0f)) {
                 nt_game_set_death_cause(game, bd->name_en);
                 game->damage_source = bd->gml_name;

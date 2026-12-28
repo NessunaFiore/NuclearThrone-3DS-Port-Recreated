@@ -657,6 +657,10 @@ static void test_player_damage_invulnerability_contact_and_restart(void)
     assert(game.game_over);
     assert(game.level_restarts == 0u);
     step(&game, 0, 0, 0, true, false, false);
+    assert(game.game_over && game.level_restarts == 0u); /* a real run stays over */
+    game.debug_map_active = true;
+    step(&game, 0, 0, 0, true, false, false);
+    game.debug_map_active = false;
     assert(game.player_deaths == 1u && game.level_restarts == 1u);
     assert(player->hp == 8);
     assert(player->x == game.level_start_x && player->y == game.level_start_y);

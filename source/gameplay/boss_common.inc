@@ -258,7 +258,7 @@ static void start_boss_death(NtGame *game, NtGameBoss *b)
             o->alarm4 = 1u;
             ++others;
         }
-        b->phase = others ? TECHNO_DISAPPEAR : TECHNO_DEAD;
+        b->phase = TECHNO_DEAD; /* spr_dead = sprTechnoMancerDead for every console */
         if (!others) emit_sfx(game, NT_SND_sndTechnomancerDead, NT_SFX_PLAY);
     } else if (b->boss_id == NT_BOSS_LAST) {
         /* Last/Destroy_0.gml + LastDie: clear hostile projectiles, 3 PopoExplosions, BigPortal to next loop! */

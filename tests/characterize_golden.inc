@@ -9,7 +9,7 @@ static const uint32_t k_golden[] = {
     0xC78C2E10u, /* DogGuardian */
     0x31FC1F24u, /* EliteGrunt */
     0x38E6159Bu, /* EliteInspector */
-    0x4184BF50u, /* EliteShielder */
+    0x7533BA5Eu, /* EliteShielder */
     0x42ED08E4u, /* ExploFreak */
     0x274E2844u, /* ExploGuardian */
     0x413E719Fu, /* Exploder */
@@ -52,7 +52,7 @@ static const uint32_t k_golden[] = {
     0x81C25659u, /* RhinoFreak */
     0x06938B0Fu, /* Salamander */
     0x7BD00650u, /* Scorpion */
-    0xC1FC9329u, /* Shielder */
+    0xFAFC619Cu, /* Shielder */
     0x6FB5365Au, /* Sniper */
     0xAF4F95A5u, /* SnowBot */
     0x64DB9873u, /* SnowBotCar */
@@ -324,7 +324,7 @@ static const uint32_t k_golden[] = {
     0xEBDCADF6u, /* weapon 108 */
     0xB1B5A50Eu, /* weapon 109 */
     0xA9DE930Au, /* weapon 110 */
-    0xE6DA85DEu, /* weapon 111 */
+    0x98A15E4Eu, /* weapon 111 */
     0xC8F2D1E1u, /* weapon 112 */
     0x3866167Cu, /* weapon 113 */
     0x797244CAu, /* weapon 114 */
@@ -346,7 +346,7 @@ static const uint32_t k_golden[] = {
     0x8ABD4155u, /* boss 7 */
     0xD56B184Fu, /* boss 8 */
     0x2830AE29u, /* boss 9 */
-    0x921EB9A0u, /* boss 10 */
+    0xBB9A343Du, /* boss 10 */
     0xA656B362u, /* boss 11 */
     0x5C6C50FCu, /* boss 12 */
     0x9586221Bu, /* boss 13 */

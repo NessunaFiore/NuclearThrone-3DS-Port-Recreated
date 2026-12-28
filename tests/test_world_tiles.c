@@ -251,6 +251,24 @@ static void test_terrain_destruction_etapa_e(void) {
     assert(skind[5 * 16 + 8] == NT_SUB_TOP_SMALL);
 }
 
+/* Breaking walls outwards moves the camera limit with the player, up to the edge of the grid. */
+static void test_camera_follows_a_tunnel(void)
+{
+    static uint8_t tiles[16 * 16], fmeta[16 * 16], skind[32 * 32], smeta[32 * 32];
+    NtWorldTiles wt = {0};
+    int sx, dug = 0;
+    memset(tiles, NT_TILE_VOID, sizeof(tiles));
+    tiles[8 * 16 + 8] = NT_TILE_FLOOR;
+    assert(nt_world_tiles_build(&wt, tiles, 16, 16, 1, 1, 7u,
+        fmeta, sizeof(fmeta), skind, sizeof(skind), smeta, sizeof(smeta)));
+    const int before = wt.bounds_max_x;
+    for (sx = 18; sx < 32; ++sx)
+        if (nt_world_tiles_destroy_wall(&wt, sx, 16, 5u + (unsigned)sx)) ++dug;
+    assert(dug > 6);
+    assert(wt.bounds_max_x > before + 100);
+    assert(wt.bounds_max_x <= 16 * 32);
+}
+
 int main(void) {
     test_single_floor_ring_and_lrwh();
     test_styleb_rules_by_area();
@@ -258,6 +276,7 @@ int main(void) {
     test_area_bg_colors();
     test_levelgen_integration_and_camera_clamp();
     test_terrain_destruction_etapa_e();
+    test_camera_follows_a_tunnel();
     printf("test_world_tiles: all checks passed\n");
     return 0;
 }

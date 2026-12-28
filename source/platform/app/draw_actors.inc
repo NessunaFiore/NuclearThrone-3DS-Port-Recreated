@@ -284,6 +284,7 @@ static void draw_player_marks(const DrawContext *context, float sx, float sy)
             switch (fx->kind) {
                 case NT_PFX_STRONG_SPIRIT_REFILL: base = nt_mutation_atlas.strong_spirit_refill_frame; cnt = nt_mutation_atlas.strong_spirit_refill_count; break;
                 case NT_PFX_HAMMERHEAD:           base = nt_mutation_atlas.hammer_head_frame; cnt = nt_mutation_atlas.hammer_head_count; break;
+                case NT_PFX_CHICKEN_RETURN:       base = nt_mutation_atlas.chicken_return_frame; cnt = nt_mutation_atlas.chicken_return_count; break;
                 case NT_PFX_GAMMA_BLAST:          base = nt_mutation_atlas.gamma_blast_frame; cnt = nt_mutation_atlas.gamma_blast_count; break;
                 case NT_PFX_BLOODLUST:            base = nt_mutation_atlas.blood_lust_frame; cnt = nt_mutation_atlas.blood_lust_count; break;
                 case NT_PFX_SHARP_TEETH:          base = nt_mutation_atlas.sharp_teeth_frame; cnt = nt_mutation_atlas.sharp_teeth_count; break;

@@ -631,7 +631,7 @@ NtPropHitResult nt_world_props_damage_circle(NtWorldProps *wp,
            (Grenades bounce off the wall; explosions/rockets destroy the wall -> destroy Trap). */
         if (strcmp(p->def->name, "Trap") == 0) continue;
         if (strcmp(p->def->name, "CrownPed") == 0) continue; /* floor art, not solid (CrownPed.yy) */
-        if (wp->respect_inframes && p->hurt_timer > 0u) continue;
+        if (wp->respect_inframes && (p->hurt_timer > 0u || !p->def->destructible)) continue;
         /* BigGenerator(Inactive).team = 1 = team_enemy: scr_can_hit() is false for enemy-team shots. */
         if (wp->hostile_source && (strncmp(p->def->name, "BigGenerator", 12) == 0 ||
             strcmp(p->def->name, "ThroneStatue") == 0)) continue;

@@ -336,6 +336,41 @@ static void test_etapa_d_actives(void)
     assert(g_game.pickup_pool.live >= 1u);
 }
 
+/* The Throne's big balls meet the Crystal shield: they burst, never come back as player shots. */
+static void test_shield_breaks_throne_balls(void)
+{
+    static const uint8_t kinds[2] = { NT_FOE_SHOT_BIG_GUARDIAN_BULLET, NT_FOE_SHOT_THRONE2_BALL };
+    unsigned k;
+    for (k = 0u; k < 2u; ++k) {
+        NtGameInput in;
+        const NtEntity *pl;
+        NtGameProjectile *p;
+        void *at = NULL;
+        size_t slot;
+        NtHandle ph;
+        int hp;
+        setup_flat_room();
+        nt_game_set_character(&g_game, NT_RACE_CRYSTAL);
+        memset(&in, 0, sizeof(in));
+        in.ability_pressed = true; in.ability_held = true;
+        nt_game_step(&g_game, in);
+        in.ability_pressed = false;
+        pl = nt_game_player(&g_game);
+        hp = pl->hp;
+        ph = nt_pool_alloc(&g_game.projectile_pool, &at);
+        p = (NtGameProjectile *)at;
+        assert(ph.index != UINT16_MAX && p != NULL);
+        slot = (size_t)(p - g_game.projectile_storage);
+        memset(p, 0, sizeof(*p));
+        p->x = pl->x + 10.0f; p->y = pl->y; p->vx = -3.0f;
+        p->hostile = kinds[k]; p->lifetime_ticks = 240u; p->damage = 12.0f;
+        nt_game_step(&g_game, in);
+        assert(!g_game.projectile_used[slot] || g_game.projectile_storage[slot].hostile != 0u);
+        assert(!g_game.projectile_used[slot] || g_game.projectile_storage[slot].hostile != kinds[k]);
+        assert(nt_game_player(&g_game)->hp == hp);
+    }
+}
+
 static void test_etapa_e_f_actives_and_bugfixes(void)
 {
     NtGameInput in;
@@ -571,6 +606,7 @@ static void test_ability_room(void)
 int main(void)
 {
     test_ability_room();
+    test_shield_breaks_throne_balls();
     test_revision6_character_fixes();
     test_loadout_crown_and_golden_weapon();
     test_freeze_frames();

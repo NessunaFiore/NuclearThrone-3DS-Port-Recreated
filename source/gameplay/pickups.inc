@@ -685,6 +685,8 @@ static bool return_thrown_weapon(NtGame *game, const NtGamePickup *p)
             taken = true;
         }
     }
+    if (taken) /* WepPickup/Alarm_1: AnimParticle sprChickenB, 6 frames at 0.4 */
+        spawn_player_fx(game, NT_PFX_CHICKEN_RETURN, !mate, pl->x, pl->y, 15u);
     if (mate) nt_game_partner_leave(game);
     if (taken) {
         unsigned n;

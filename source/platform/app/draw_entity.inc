@@ -402,6 +402,7 @@ static const NtDrawFunction k_draw_functions[] = {
     [NT_GAME_DRAW_ELITE_SHIELD_END] = draw_enemy_bullet1_group,
     [NT_GAME_DRAW_PLAYER_BUBBLE] = draw_enemy_bullet1_group,
     [NT_GAME_DRAW_BUBBLE_POP] = draw_enemy_bullet1_group,
+    [NT_GAME_DRAW_OASIS_BUBBLE] = draw_enemy_bullet1_group,
     [NT_GAME_DRAW_POPO_NADE] = draw_enemy_bullet1_group,
     [NT_GAME_DRAW_ENEMY_FLAK] = draw_enemy_bullet1_group,
     [NT_GAME_DRAW_TRAP_FIRE] = draw_enemy_bullet1_group,

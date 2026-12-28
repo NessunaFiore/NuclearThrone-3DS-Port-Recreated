@@ -372,6 +372,29 @@ static void test_raven_drops_feathers(void)
     assert(feathers >= 6u && feathers <= 10u);
 }
 
+/* PopoShield/Alarm_0: the shield ends by itself, without waiting for the next decision. */
+static void test_shield_ends_on_its_own(void)
+{
+    NtGameEnemy *shielder;
+    NtGameInput in;
+    unsigned ends = 0u;
+    size_t i;
+    memset(&in, 0, sizeof(in));
+    start_room(2001u);
+    shielder = spawn_at("Shielder", 150.0f);
+    shielder->rage = 1u;
+    shielder->shield_ticks = 2u;
+    shielder->alarm_ticks = 200u;
+    nt_game_step(&g_game, in);
+    assert(shielder->rage == 1u);
+    nt_game_step(&g_game, in);
+    assert(shielder->rage == 0u);
+    for (i = 0; i < NT_GAME_DECOR_CAPACITY; ++i)
+        if (g_game.decor_storage[i].life_frames && g_game.decor_storage[i].bullet_hit == NT_FX_POPO_SHIELD_END)
+            ++ends;
+    assert(ends == 1u);
+}
+
 /* Shielder/Destroy_0.gml: an active shield dissolves when its owner dies. */
 static void test_shield_dissolves(void)
 {
@@ -516,6 +539,7 @@ int main(void)
     test_turtle_walk_is_spin();
     test_raven_drops_feathers();
     test_shield_dissolves();
+    test_shield_ends_on_its_own();
     test_bandits_guard_chests();
     test_area_map_names();
     test_underwater_bubbles();

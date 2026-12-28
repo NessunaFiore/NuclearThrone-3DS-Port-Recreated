@@ -1313,7 +1313,14 @@ def main() -> None:
                                ("sprFloor100Explo", 4), ("sprFloor101Explo", 4),
                                ("sprFloor102Explo", 4), ("sprFloor103Explo", 4),
                                ("sprFloor105Explo", 4), ("sprFloor106Explo", 4),
-                               ("sprLastBall", 4)):
+                               ("sprLastBall", 4),
+                               # Walls and tops of the same destinations (main.c SECRET_WALL_COUNTS).
+                               ("sprWall100Bot", 8), ("sprWall100Top", 12), ("sprWall100Out", 1), ("sprWall100Trans", 3),
+                               ("sprWall101Bot", 4), ("sprWall101Top", 8), ("sprWall101Out", 1), ("sprWall101Trans", 1),
+                               ("sprWall102Bot", 4), ("sprWall102Top", 4), ("sprWall102Out", 5), ("sprWall102Trans", 1),
+                               ("sprWall103Bot", 4), ("sprWall103Top", 4), ("sprWall103Out", 1), ("sprWall103Trans", 1),
+                               ("sprWall105Bot", 4), ("sprWall105Top", 8), ("sprWall105Out", 1), ("sprWall105Trans", 1),
+                               ("sprWall106Bot", 8), ("sprWall106Top", 8), ("sprWall106Out", 1), ("sprWall106Trans", 8)):
         frames = complete_frames(sprite_name)
         if len(frames) < count:
             missing.append((sprite_name, "missing secret structure frames"))
@@ -1365,6 +1372,7 @@ def main() -> None:
         ("FLOOR_MIDDLE", "sprFloorMiddle"), ("DESK_EMPTY", "sprDeskEmpty"),
         ("FLOOR2B_BLOOM", "sprFloor2BBloom"), ("FLOOR102B_BLOOM", "sprFloor102BBloom"),
         ("BUBBLE_POP", "sprPlayerBubblePop"),
+        ("OASIS_BUBBLE", "sprBubble"),
         ("INSPECTOR_CONTROL", "sprInspectorControl"),
         ("GROUND_FLAME", "sprGroundFlame"), ("GROUND_FLAME_OUT", "sprGroundFlameDisappear"),
         ("HEAL_FX", "sprHealFX"), ("LASER_CHARGE", "sprLaserCharge"), ("THROW_HIT", "sprThrowHit"),
@@ -1631,6 +1639,7 @@ def main() -> None:
         ("hammer_head_near", "sprHammerHeadNear"),
         ("gamma_guts", "sprGammaGuts"),
         ("gamma_blast", "sprGammaBlast"),
+        ("chicken_return", "sprChickenB"),
         # Carried outside their home area too (loops), so kept in the always-loaded sheet.
         ("necro_gun", "sprNecrogun"),
         ("popo_freak_gun", "sprPopoFreakGun"),
@@ -2279,6 +2288,7 @@ typedef struct NtMutationAtlas {
     uint16_t hammer_head_near_frame, hammer_head_near_count;
     uint16_t gamma_guts_frame, gamma_guts_count;
     uint16_t gamma_blast_frame, gamma_blast_count;
+    uint16_t chicken_return_frame, chicken_return_count;
     uint16_t necro_gun_frame, necro_gun_count;
     uint16_t popo_freak_gun_frame, popo_freak_gun_count;
     uint16_t blood_lust_frame, blood_lust_count;

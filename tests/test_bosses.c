@@ -843,6 +843,8 @@ static void test_two_dead_technomancers_do_not_end_the_fight(void)
     }
     (void)nt_game_damage_boss(&g_game, h[0].index, 100000.0f);
     (void)nt_game_damage_boss(&g_game, h[1].index, 100000.0f);
+    /* TechnoMancer/Destroy_0.gml: every console shows sprTechnoMancerDead, not only the last */
+    assert(g_game.boss_storage[h[0].index].phase == 6u && g_game.boss_storage[h[1].index].phase == 6u);
     for (t = 0u; t < 200u; ++t) nt_game_step(&g_game, inp);
     assert(nt_game_logical_enemies(&g_game) > 0u && !g_game.portal_active);
     assert(!g_game.boss_storage[h[2].index].dead);
@@ -915,6 +917,26 @@ static void test_bandit_and_bigdog_follow_gml(void)
 
 /* Nothing/Alarm_2: the six HorrorBullets fan out around straight down (addangle sweep), never sideways, even when
    aim_deg points at a player standing at the side. */
+static void test_sleeping_throne_does_not_hurt(void)
+{
+    static uint8_t tiles[64u * 64u];
+    NtGameInput inp;
+    NtHandle h;
+    NtEntity *pl;
+    int hp;
+    unsigned t;
+    memset(&inp, 0, sizeof(inp));
+    memset(tiles, 1, sizeof(tiles));
+    nt_game_init(&g_game, 0x76A2u);
+    nt_game_set_level(&g_game, tiles, 64u, 64u, 7u, 8u);
+    pl = nt_entity_get(&g_game.entities, g_game.player);
+    h = nt_game_spawn_boss(&g_game, NT_BOSS_NOTHING, pl->x, pl->y, 0u);
+    assert(h.index != UINT16_MAX);
+    hp = pl->hp;
+    for (t = 0u; t < 30u; ++t) nt_game_step(&g_game, inp);
+    assert(nt_entity_get(&g_game.entities, g_game.player)->hp == hp);
+}
+
 static void test_throne_volley_goes_down(void)
 {
     static uint8_t tiles[64u * 64u];
@@ -1279,6 +1301,7 @@ int main(void)
     test_splinter_pins_on_enemy();
     test_ultra_bolt_breaks_small_walls();
     test_throne_volley_goes_down();
+    test_sleeping_throne_does_not_hurt();
     test_boss_catalog_and_scaling();
     test_boss_lifecycle_always_drawn_and_reset();
     test_boss_debug_room_and_generators_destructible();

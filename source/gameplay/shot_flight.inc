@@ -194,6 +194,7 @@ static bool shot_expire(NtShot *self)
             (void)nt_game_damage_player(game, 1.0f, 0.0f);
         }
         release_projectile(game, i, PROJECTILE_DESTROY_LIFETIME);
+        if (snap.reflected) snap.hostile = 0u; /* sent back by a shield: it still ends like itself */
         if (!snap.hostile && (snap.special_kind == NT_SHOT_LIGHTNING_BALL || snap.special_kind == NT_SHOT_FLAK ||
             snap.special_kind == NT_SHOT_SUPER_FLAK || snap.special_kind == NT_SHOT_BLOOD_BALL || snap.special_kind == NT_SHOT_BLOOD_GRENADE ||
             snap.special_kind == NT_SHOT_STICKY_GRENADE || snap.special_kind == NT_SHOT_CLUSTER_GRENADE || snap.special_kind == NT_SHOT_HEAVY_GRENADE)) {
@@ -379,6 +380,8 @@ static bool shot_hit_wall(NtShot *self, NtGame *game, NtGameProjectile *p, size_
                 { self->old_speed = old_speed; self->new_speed = new_speed; self->sample = sample; self->samples = samples; return true; }
             }
             p->visual_scale -= 0.1f; /* PlasmaBall/Collision_Wall.gml */
+            spawn_weapon_fx(game, NT_FX_DUST, p->x, p->y, 0.0f, 0.0f, 0.0f, 12u);
+            emit_sfx(game, NT_SND_sndHitWall, NT_SFX_HIT);
             if (p->visual_scale <= 0.5f) {
                 plasma_end_sound(game, p);
                 activate_area_effect(p, true); /* PlasmaBall/Destroy -> PlasmaImpact. */
@@ -539,6 +542,13 @@ static bool shot_hit_player(NtGame *game, NtGameProjectile *p, size_t i, const b
                     rng_range(&game->rng, 8.0f, 12.0f), 2.0f, NT_FOE_SHOT_BULLET3);
         } else if (p->hostile == NT_FOE_SHOT_BIG_GUARDIAN_BULLET) {
             big_guardian_burst(game, p->x, p->y);
+        } else if (!use_dummy && p->reflected && p->grenade) {
+            NtGameProjectile snap = *p;
+            snap.hostile = 0u;
+            (void)nt_game_damage_player(game, p->damage, atan2f(-(ty - p->y), tx - p->x) * 180.0f / NT_PI);
+            release_projectile(game, i, PROJECTILE_DESTROY_HIT);
+            trigger_projectile_destroy_fx(game, &snap);
+            return true;
         } else if (!use_dummy) {
             game->damage_source = p->source;
             (void)nt_game_damage_player(game, p->damage,

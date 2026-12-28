@@ -238,20 +238,6 @@ static void render_title_bottom(void)
     }
     debug_names[0] = "DEBUG";
     draw_title_centered(160.0f, TITLE_DEBUG_Y, debug_names[0]);
-    if (g_selftest_ticks) {
-        char line[48];
-        const bool same = g_selftest_a == g_selftest_b;
-        const bool host = g_selftest_a == NT_REPLAY_SELFTEST_HOST_HASH && same;
-        C2D_DrawRectSolid(8.0f, 18.0f, 0.93f, 304.0f, 62.0f, C2D_Color32(0, 0, 0, 220));
-        snprintf(line, sizeof(line), "RUN 1: %08lX", (unsigned long)g_selftest_a);
-        draw_pause_line(14.0f, 22.0f, line, C2D_Color32(255, 255, 255, 255));
-        snprintf(line, sizeof(line), "RUN 2: %08lX", (unsigned long)g_selftest_b);
-        draw_pause_line(14.0f, 34.0f, line, C2D_Color32(255, 255, 255, 255));
-        snprintf(line, sizeof(line), "PC:    %08lX", (unsigned long)NT_REPLAY_SELFTEST_HOST_HASH);
-        draw_pause_line(14.0f, 46.0f, line, C2D_Color32(255, 255, 255, 255));
-        draw_pause_line(14.0f, 60.0f, !same ? "RUN 1 AND 2 DIFFER" : host ? "OK: SAME AS PC" : "SAME TWICE, DIFFERENT FROM PC",
-            !same ? C2D_Color32(255, 120, 120, 255) : host ? C2D_Color32(140, 255, 140, 255) : C2D_Color32(255, 220, 120, 255));
-    }
     if (g_start_mode_cursor == (unsigned)NT_TITLE_DEBUG_RUN)
         C2D_DrawRectSolid(130.0f,
             TITLE_DEBUG_Y + 11.0f, 0.95f, 60.0f, 2.0f, C2D_Color32(255, 240, 130, 255));

@@ -372,6 +372,34 @@ static bool projectile_blocked(const NtGame *game, const NtGameProjectile *p, fl
     return projectile_wall_at(game, x, y, extent);
 }
 
+/* The shield takes 12 frames at 0.4 to appear and does nothing until then. */
+static bool shield_is_up(const NtGameEnemy *enemy)
+{
+    return enemy->source && enemy->rage && enemy->shield_ticks && enemy->shield_ticks <= 30u &&
+        (strcmp(enemy->source->name, "Shielder") == 0 || strcmp(enemy->source->name, "EliteShielder") == 0);
+}
+
+/* Rockets, nukes, bolts, seekers, flames and small plasma are typ 2. */
+static bool shield_destroys(const NtGameProjectile *p)
+{
+    return p->bolt || p->special_kind == NT_SHOT_ROCKET || p->special_kind == NT_SHOT_NUKE ||
+        p->special_kind == NT_SHOT_SEEKER || p->special_kind == NT_SHOT_FLAME ||
+        p->special_kind == NT_SHOT_FLAME_BALL || (p->plasma && p->special_kind == NT_SHOT_BULLET);
+}
+
+/* typ 1: it changes team and leaves the shield, keeping its sprite and damage. */
+static void shield_deflect(NtGame *game, NtGameProjectile *p, float x, float y)
+{
+    const float out = atan2f(p->y - y, p->x - x);
+    const float speed = hypotf(p->vx, p->vy);
+    p->vx = cosf(out) * speed;
+    p->vy = sinf(out) * speed;
+    p->hostile = NT_FOE_SHOT_IDPD_BULLET;
+    p->reflected = 1u;
+    spawn_weapon_fx(game, NT_FX_DEFLECT, p->x, p->y, 0.0f, 0.0f, atan2f(-p->vy, p->vx) * 180.0f / NT_PI, 8u);
+    emit_sfx(game, NT_SND_sndShielderDeflect, NT_SFX_PLAY);
+}
+
 static bool projectile_hit_enemy(NtGame *game, NtGameProjectile *projectile)
 {
     const float *projectile_extent = (projectile->bolt ? nt_special_projectile_mask_extents[0] :
@@ -426,13 +454,17 @@ static bool projectile_hit_enemy(NtGame *game, NtGameProjectile *projectile)
             float damage = projectile->damage;
             const int16_t hp_before = entity->hp;
             bool hit;
-            /* Shielder / EliteShielder active shield deflects player projectiles. */
-            if (!projectile->hostile && enemy->source && enemy->rage &&
-                (strcmp(enemy->source->name, "Shielder") == 0 ||
-                 strcmp(enemy->source->name, "EliteShielder") == 0)) {
-                projectile->vx = -projectile->vx;
-                projectile->vy = -projectile->vy;
-                projectile->hostile = NT_FOE_SHOT_IDPD_BULLET;
+            /* PopoShield / EliteShield: once fully open. Swings and beams (typ 0) go through. */
+            if (!projectile->hostile && !projectile->slash && shield_is_up(enemy)) {
+                if (shield_destroys(projectile)) { /* typ 2: its Destroy_0 runs on the shield */
+                    const NtGameProjectile snap = *projectile;
+                    trigger_projectile_destroy_fx(game, &snap);
+                    emit_sfx(game, NT_SND_sndShielderDeflect, NT_SFX_PLAY);
+                    release_projectile(game, (size_t)(projectile - game->projectile_storage),
+                        PROJECTILE_DESTROY_HIT);
+                } else {
+                    shield_deflect(game, projectile, entity->x, entity->y);
+                }
                 return false;
             }
             if (projectile->plasma) damage = floorf(damage * plasma_scale(game, projectile) + 0.001f);
@@ -607,7 +639,11 @@ static void update_projectiles(NtGame *game)
         p->age_frames++;
         sticky_follow(game, p);
         if (shot_special_kind(&shot)) continue;
-        if (p->bolt && !p->hostile && !p->stuck) {
+        if (p->bolt && !p->hostile && !p->stuck && game->current_area_id == 101) {
+            /* scrBoltTrail: in the Oasis a bolt leaves bubbles (40% a tick) instead of its trail. */
+            if (nt_rng_bounded(&game->rng, 5u) < 2u)
+                spawn_oasis_bubble(game, p->x, p->y);
+        } else if (p->bolt && !p->hostile && !p->stuck) {
             /* Bolt/Step_2.gml:2 + scrBoltTrail.gml:17-20: BoltTrail along flight segment. */
             const char *spr = p->proj_sprite_id && p->proj_sprite_id <= NT_PROJ_SPRITE_COUNT ?
                 nt_proj_sprite_names[p->proj_sprite_id - 1u] : "";

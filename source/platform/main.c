@@ -25,7 +25,6 @@
 #include "nt_weather.h"
 #include "nt_boss_intro.h"
 #include "nt_title.h"
-#include "nt_replay_selftest.h"
 #include "nt_coop.h"
 #include "nt_bigfont.h"
 #include "nt_tutorial.h"
@@ -46,6 +45,7 @@
 #include "input_controls.h"
 #include "language.h"
 #include "nt_hud.h"
+#include "nt_replay_selftest.h"
 #include "nt_ranking.h"
 #include "nt3ds_net.h"
 #include "nt3ds_store.h"
@@ -211,8 +211,13 @@ static C2D_SpriteSheet g_extra_sheet; /* small shared FX and one-shot enemy anim
 #define SECRET_CAR_FIXED 73u
 #define SECRET_EXPLO 77u /* 4 frames per destination: 100, 101, 102, 103, 105, 106 */
 #define SECRET_LAST_BALL 101u
-#define SECRET_FRAMES 105u
-/* Walls standing when a secret portal started breaking the level (FloorExplo/Create_0.gml:12). */
+#define SECRET_WALLS 105u /* then per destination: wall front, wall top, outline, outer top */
+enum { SECRET_BOT, SECRET_TOP, SECRET_OUT, SECRET_TRANS, SECRET_PARTS };
+static const uint8_t SECRET_WALL_COUNTS[6][SECRET_PARTS] = {
+    {8, 12, 1, 3}, {4, 8, 1, 1}, {4, 4, 5, 1}, {4, 4, 1, 1}, {4, 8, 1, 1}, {8, 8, 1, 8}
+};
+#define SECRET_FRAMES 206u
+/* Tiles a secret portal made: broken floor, new walls and tops take the destination's art. */
 static uint8_t g_foreign_floor[(MAP_CELLS * 4 + 7) / 8];
 static int g_foreign_area;
 static void draw_menu_splat(float x, float y);
@@ -438,27 +443,6 @@ static unsigned g_coop_cursor_sent, g_coop_cursor_frames; /* the chooser's curso
 static const char *g_coop_alert;     /* why a co-op run ended, shown shown over the title until A */
 static u64 g_unlock_banner_ms;
 static bool g_title_open;      /* PULSA pressed: the menu options are showing */
-/* Hito 12 stage B, test point 1: SELECT on the title menu runs the scripted run twice on this console and
-   compares the hash with the one from the PC. Debug aid only; it never starts a run. */
-static unsigned g_selftest_ticks;
-static uint32_t g_selftest_a, g_selftest_b;
-
-static void replay_selftest_start(void)
-{
-    FILE *fp;
-    g_selftest_a = nt_replay_selftest_run(&g_game);
-    g_selftest_b = nt_replay_selftest_run(&g_game);
-    nt_game_init(&g_game, 1u); /* leave no half-run behind (godmode, test level): PLAY initialises it again */
-    g_selftest_ticks = 900u;
-    fp = fopen(NT3DS_LOG, "a");
-    if (fp) {
-        fprintf(fp, "replay-selftest run1=%08lX run2=%08lX host=%08lX %s\n", (unsigned long)g_selftest_a,
-            (unsigned long)g_selftest_b, (unsigned long)NT_REPLAY_SELFTEST_HOST_HASH,
-            g_selftest_a == g_selftest_b && g_selftest_a == NT_REPLAY_SELFTEST_HOST_HASH ? "OK" : "DIFFERENT");
-        fflush(fp);
-        fclose(fp);
-    }
-}
 static bool g_pause_settings;  /* pause: sliders instead of the four corners */
 static unsigned g_pause_corner; /* 0 menu, 1 settings, 2 retry, 3 resume */
 static unsigned g_glow_count;

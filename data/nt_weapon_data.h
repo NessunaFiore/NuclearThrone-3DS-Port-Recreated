@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define NT_PROJ_SPRITE_COUNT 57u
+#define NT_PROJ_SPRITE_COUNT 58u
 #define NT_WEAPON_ROOM_COUNT 5u
 
 typedef enum NtWeaponFirePattern {

@@ -223,8 +223,9 @@ static void step_core(NtGame *game, NtGameInput input)
                 --game->player_death_animation_ticks;
                 if (!game->player_death_animation_ticks) game->game_over = true;
             } else game->game_over = true;
-            /* Build-only restart confirmation; GameOver buttons/menu are not ported. */
-            if (game->game_over && input.fire_pressed) { restart_simple_level(game); return; }
+            /* Debug rooms have no game over screen: fire restarts there. A real run stays over, and the
+               screen's RETRY starts a new one. */
+            if (game->game_over && input.fire_pressed && game->debug_map_active) { restart_simple_level(game); return; }
             /* As the original: the world keeps running, the fallen mutant does nothing more. */
             p0_down = true;
                 memset(&input, 0, sizeof(input));

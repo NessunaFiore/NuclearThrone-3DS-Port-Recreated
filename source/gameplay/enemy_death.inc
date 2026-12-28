@@ -126,7 +126,7 @@ static void enemy_draw(NtEntityWorld *world, NtEntityHandle handle, void *contex
             strcmp(enemy->source->name, "EliteShielder") == 0 ?
                 NT_GAME_DRAW_ELITE_SHIELD : NT_GAME_DRAW_POPO_SHIELD,
             enemy->source->name, NT_GAME_STATE_IDLE, entity->x, entity->y,
-            0.0f, enemy->image_index);
+            0.0f, (float)(60u - enemy->shield_ticks) * 0.4f); /* its own clock: a hit must not replay it */
     if (enemy->source && (strcmp(enemy->source->name, "Sniper") == 0 ||
         strcmp(enemy->source->name, "GoldSnowTank") == 0 ||
         strcmp(enemy->source->name, "SnowTank") == 0) && enemy->aiming) {

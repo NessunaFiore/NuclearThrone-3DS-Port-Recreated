@@ -512,6 +512,19 @@ void nt_world_clamp_camera(const NtWorldTiles *wt,
     }
 }
 
+/* The camera stays inside these bounds: digging outwards widens them so it keeps following,
+   up to the ring of walls and tops that the new floor brings with it. */
+static void grow_bounds(NtWorldTiles *wt, int sx, int sy)
+{
+    const int min_x = (sx > 2 ? sx - 2 : 0) * 16, max_x = (sx + 3) * 16;
+    const int min_y = (sy > 2 ? sy - 2 : 0) * 16 - 8, max_y = (sy + 3) * 16;
+    const int limit_x = (int)wt->sub_width * 16, limit_y = (int)wt->sub_height * 16;
+    if (min_x < wt->bounds_min_x) wt->bounds_min_x = min_x;
+    if (min_y < wt->bounds_min_y) wt->bounds_min_y = min_y;
+    if (max_x > wt->bounds_max_x) wt->bounds_max_x = max_x < limit_x ? max_x : limit_x;
+    if (max_y > wt->bounds_max_y) wt->bounds_max_y = max_y < limit_y ? max_y : limit_y;
+}
+
 bool nt_world_tiles_destroy_wall(NtWorldTiles *wt, int sx, int sy, uint32_t seed) {
     NtRng rng;
     size_t sidx;
@@ -573,6 +586,7 @@ bool nt_world_tiles_destroy_wall(NtWorldTiles *wt, int sx, int sy, uint32_t seed
             nt_world_tiles_refresh_bot_visible(wt, sx + dx, sy + dy);
         }
     }
+    grow_bounds(wt, sx, sy);
     return true;
 }
 

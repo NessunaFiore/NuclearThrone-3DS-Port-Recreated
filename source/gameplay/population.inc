@@ -268,6 +268,42 @@ bool nt_game_damage_player(NtGame *game, float damage, float knockback_direction
     return result;
 }
 
+/* GammaGuts/Collision_enemy.gml: the blast of a kill, 8 damage within 32 px, bosses included. */
+static void gamma_blast(NtGame *game, float x, float y)
+{
+    size_t j;
+    for (j = 0u; j < NT_GAME_ENEMY_CAPACITY; ++j) {
+        NtGameEnemy *o = &game->enemy_storage[j];
+        const NtEntity *oe;
+        if (!game->enemy_used[j] || !o->active || o->dead || o->is_prop) continue;
+        oe = nt_entity_get_const(&game->entities, o->entity);
+        if (oe && hypotf(oe->x - x, oe->y - y) <= 32.0f)
+            (void)nt_game_damage_enemy(game, o->entity, 8.0f, 0.0f, 0.0f);
+    }
+    for (j = 0u; j < NT_GAME_BOSS_CAPACITY; ++j) {
+        const NtGameBoss *b = &game->boss_storage[j];
+        if (game->boss_used[j] && b->active && !b->dead && b->boss_id != NT_BOSS_VAN &&
+            hypotf(b->x - x, b->y - y) <= 32.0f)
+            (void)nt_game_damage_boss(game, j, 8.0f);
+    }
+    spawn_player_fx(game, NT_PFX_GAMMA_BLAST, false, x, y, 3u);
+    emit_sfx(game, NT_SND_sndGammaGutsKill, NT_SFX_PLAY);
+}
+
+/* The same touch against bosses, which are not in the enemy grid. The Van is excluded. */
+static void gamma_touch_bosses(NtGame *game, float x, float y)
+{
+    size_t i;
+    if (!nt_game_has_mutation(game, NT_MUT_GAMMA_GUTS)) return;
+    for (i = 0u; i < NT_GAME_BOSS_CAPACITY; ++i) {
+        NtGameBoss *b = &game->boss_storage[i];
+        if (!game->boss_used[i] || !b->active || b->dead || b->sleeping || b->z < -8.0f ||
+            b->boss_id == NT_BOSS_VAN || b->hurt_ticks > 0u || !boss_point_in_hitbox(b, x, y, 6.0f)) continue;
+        (void)nt_game_damage_boss(game, i, 6.0f);
+        if (b->dead) gamma_blast(game, x, y);
+    }
+}
+
 static void resolve_enemy_player_contacts(NtGame *game)
 {
     uint8_t visited[NT_GAME_ENEMY_CAPACITY] = {0};
@@ -295,6 +331,7 @@ static void resolve_enemy_player_contacts(NtGame *game)
         }
         return;
     }
+    gamma_touch_bosses(game, player->x, player->y);
     cx = (int)floorf(player->x / NT_GAME_TILE_SIZE);
     cy = (int)floorf(player->y / NT_GAME_TILE_SIZE);
     for (oy = -1; oy <= 1; ++oy) for (ox = -1; ox <= 1; ++ox) {
@@ -325,17 +362,7 @@ static void resolve_enemy_player_contacts(NtGame *game)
         if (nt_game_has_mutation(game, NT_MUT_GAMMA_GUTS) && !enemy->is_prop) {
             (void)nt_game_damage_enemy(game, enemy->entity, 6.0f, 3.0f, 0.0f);
             if (enemy->dead || entity->hp <= 0) {
-                size_t j;
-                for (j = 0u; j < NT_GAME_ENEMY_CAPACITY; ++j) {
-                    NtGameEnemy *o = &game->enemy_storage[j];
-                    const NtEntity *oe;
-                    if (!game->enemy_used[j] || !o->active || o->dead || o->is_prop) continue;
-                    oe = nt_entity_get_const(&game->entities, o->entity);
-                    if (oe && hypotf(oe->x - player->x, oe->y - player->y) <= 32.0f)
-                        (void)nt_game_damage_enemy(game, o->entity, 8.0f, 0.0f, 0.0f);
-                }
-                spawn_player_fx(game, NT_PFX_GAMMA_BLAST, false, player->x, player->y, 3u);
-                emit_sfx(game, NT_SND_sndGammaGutsKill, NT_SFX_PLAY);
+                gamma_blast(game, player->x, player->y);
                 continue;
             }
         }

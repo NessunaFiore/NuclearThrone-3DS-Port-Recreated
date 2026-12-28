@@ -1,23 +1,42 @@
 /* Loading an area: its sheets, its level and the change from one to the next. Part of main.c: it is included from there and is not compiled on its own. */
 
-/* GameCont.area is already the destination while a secret portal breaks the level. */
-static void mark_secret_floor(float x, float y, float radius)
+/* GameCont.area is already the destination while a secret portal breaks the level, so every tile
+   FloorExplo/Create_0 makes (floor, Wall, Top) uses its art. Compare before and after. */
+#define FOREIGN_SIDE 33
+static uint8_t g_kind_before[FOREIGN_SIDE * FOREIGN_SIDE];
+
+static int foreign_reach(float radius)
 {
-    const int dest = g_game.secret_portal_area;
-    const int reach = (int)(radius / 16.0f) + 2;
-    int sx, sy;
-    if (dest < 100 || dest == current_area_id()) return;
-    g_foreign_area = dest;
-    for (sy = (int)(y / 16.0f) - reach; sy <= (int)(y / 16.0f) + reach; ++sy) {
-        for (sx = (int)(x / 16.0f) - reach; sx <= (int)(x / 16.0f) + reach; ++sx) {
+    const int reach = (int)(radius / 16.0f) + 4;
+    return reach > FOREIGN_SIDE / 2 ? FOREIGN_SIDE / 2 : reach;
+}
+
+static void foreign_tiles(float x, float y, float radius, bool mark)
+{
+    const int reach = foreign_reach(radius), side = reach * 2 + 1;
+    int dx, dy;
+    for (dy = 0; dy < side; ++dy) {
+        for (dx = 0; dx < side; ++dx) {
+            const int sx = (int)(x / 16.0f) - reach + dx, sy = (int)(y / 16.0f) - reach + dy;
             size_t i;
             if (sx < 0 || sy < 0 || sx >= (int)g_world_tiles.sub_width ||
                 sy >= (int)g_world_tiles.sub_height) continue;
             i = (size_t)sy * (size_t)g_world_tiles.sub_width + (size_t)sx;
-            if (i / 8u < sizeof(g_foreign_floor) && g_world_tiles.sub_kind[i] == NT_SUB_WALL)
+            if (!mark) g_kind_before[dy * side + dx] = g_world_tiles.sub_kind[i];
+            else if (g_kind_before[dy * side + dx] != g_world_tiles.sub_kind[i] && i / 8u < sizeof(g_foreign_floor))
                 g_foreign_floor[i / 8u] |= (uint8_t)(1u << (i % 8u));
         }
     }
+}
+
+static bool secret_portal_breaking(void)
+{
+    return g_game.secret_portal_area >= 100 && g_game.secret_portal_area != current_area_id();
+}
+
+static bool is_foreign_tile(size_t i)
+{
+    return i / 8u < sizeof(g_foreign_floor) && (g_foreign_floor[i / 8u] & (1u << (i % 8u)));
 }
 
 /* Block of the destination inside the SECRET_EXPLO frames, or -1. */
@@ -33,9 +52,14 @@ static void on_world_wall_destroy(void *user, float x, float y, float radius, bo
 {
     (void)user;
     if (!g_world_tiles_ready || (g_debug_map_mode && !g_debug_weapons_mode && !g_debug_bosses_mode && !g_debug_events_mode)) return;
-    mark_secret_floor(x, y, radius);
+    const bool secret = secret_portal_breaking();
+    if (secret) foreign_tiles(x, y, radius, false);
     if (nt_world_tiles_destroy_radius(&g_world_tiles, g_tiles, x, y, radius,
         g_level_seed ^ (uint32_t)x ^ ((uint32_t)y << 16)) > 0u) {
+        if (secret) {
+            g_foreign_area = g_game.secret_portal_area;
+            foreign_tiles(x, y, radius, true);
+        }
         nt_world_props_on_terrain_destroyed(&g_world_props, x, y, radius,
             g_level_seed ^ (uint32_t)x, leave_scorch);
     }

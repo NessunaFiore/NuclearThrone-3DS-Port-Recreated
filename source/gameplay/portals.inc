@@ -444,7 +444,9 @@ static void update_portal(NtGame *game)
             game->portal_x, game->portal_y, false);
     }
     if (!game->portal_active) game->portal_open_done = 0u;
-    else if (!game->portal_open_done) {
+    else if (game->portal_open_done) /* Portal/Collision_Wall.gml runs every step */
+        clear_walls_box(game, game->portal_x, game->portal_y, 16.0f);
+    else {
         /* Portal/Create_0.gml: every way of opening an exit portal runs through here. */
         size_t hi;
         game->portal_open_done = 1u;
@@ -463,6 +465,7 @@ static void update_portal(NtGame *game)
             game->popo_level -= 1.5f;
         }
         portal_clear_overlapping_walls(game);
+        clear_walls_box(game, game->portal_x, game->portal_y, 32.0f); /* Portal/Create_0: PortalClear */
         /* Portal/Create_0.gml:14 PortalShock (radius ~72 px): open nearby chests & break RadChests! */
         {
             size_t pi, ei;

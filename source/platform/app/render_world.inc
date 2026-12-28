@@ -392,6 +392,21 @@ static void draw_hq_emblem(float camera_x, float camera_y, const int map_width, 
     }
 }
 
+/* For a tile made by a secret portal: switches to the destination's sheet and frame. The caller
+   clears g_sheet_override after drawing. */
+static void use_foreign_wall(size_t sidx, int part, unsigned pick, unsigned *frame)
+{
+    const int dest = is_foreign_tile(sidx) ? secret_area_index(g_foreign_area) : -1;
+    unsigned first = SECRET_WALLS;
+    int d, p;
+    if (dest < 0 || !ensure_secret_sheet()) return;
+    for (d = 0; d < dest; ++d)
+        for (p = 0; p < SECRET_PARTS; ++p) first += SECRET_WALL_COUNTS[d][p];
+    for (p = 0; p < part; ++p) first += SECRET_WALL_COUNTS[dest][p];
+    *frame = first + pick % SECRET_WALL_COUNTS[dest][part];
+    g_sheet_override = g_secret_sheet;
+}
+
 /* Layer 1c: 16x16 tiles of destroyed walls. */
 static void draw_broken_floors(const NtAreaAtlas *atlas, float camera_x, float camera_y, int sx0, int sy0,
     int sx1, int sy1, int *sx, int *sy)
@@ -405,9 +420,7 @@ static void draw_broken_floors(const NtAreaAtlas *atlas, float camera_x, float c
                 frame = atlas->floor_explo_frame +
                     ((unsigned)(g_world_tiles.sub_meta[sidx] & NT_SUB_META_FRAME_MASK) % atlas->floor_explo_count);
                 /* FloorExplo/Create_0.gml:12: sprFloor<area>Explo is 18x18 origin (1,1) -> draw native at -1,-1 */
-                if (sidx / 8u < sizeof(g_foreign_floor) &&
-                    (g_foreign_floor[sidx / 8u] & (1u << (sidx % 8u))) &&
-                    secret_area_index(g_foreign_area) >= 0 && ensure_secret_sheet()) {
+                if (is_foreign_tile(sidx) && secret_area_index(g_foreign_area) >= 0 && ensure_secret_sheet()) {
                     draw_secret_frame(SECRET_EXPLO +
                         (unsigned)secret_area_index(g_foreign_area) * 4u +
                         (g_world_tiles.sub_meta[sidx] & NT_SUB_META_FRAME_MASK) % 4u,
@@ -502,11 +515,13 @@ static void draw_wall_fronts(const NtAreaAtlas *atlas, float camera_x, float cam
             frame = atlas->wall_count ?
                 atlas->wall_frame + ((unsigned)(meta & NT_SUB_META_FRAME_MASK) % atlas->wall_count) :
                 atlas->wall_frame;
+            use_foreign_wall(sidx, SECRET_BOT, meta & NT_SUB_META_FRAME_MASK, &frame);
             draw_sheet_frame_at(frame,
                 floorf((float)(*sx * 16) - camera_x),
                 floorf((float)(*sy * 16) - camera_y),
                 16.0f * NT_WORLD_SCALE, 16.0f * NT_WORLD_SCALE,
                 C2D_Color32(43, 49, 59, 255));
+            if (g_sheet_override == g_secret_sheet) g_sheet_override = NULL;
         }
     }
     if (g_game.tiles) { /* area ambience on the ground (BackCont/Alarm_0.gml) */
@@ -679,9 +694,13 @@ static void draw_wall_outs(const NtAreaAtlas *atlas, float camera_x, float camer
                 meta = g_world_tiles.sub_meta[sidx];
                 out_idx = ((unsigned)(meta & NT_SUB_META_OUT_MASK) >> NT_SUB_META_OUT_SHIFT) % atlas->wall_out_count;
                 rc = nt_world_wall_lrwh(&g_world_tiles, *sx, *sy);
-                draw_wall_outline_cropped(atlas->wall_out_frame + out_idx, rc,
+                out_idx += atlas->wall_out_frame;
+                use_foreign_wall(sidx, SECRET_OUT,
+                    (unsigned)(meta & NT_SUB_META_OUT_MASK) >> NT_SUB_META_OUT_SHIFT, &out_idx);
+                draw_wall_outline_cropped(out_idx, rc,
                     floorf((float)(*sx * 16 - 4 + (int)rc.l) - camera_x),
                     floorf((float)(*sy * 16 - 12 + (int)rc.r) - camera_y));
+                if (g_sheet_override == g_secret_sheet) g_sheet_override = NULL;
             }
         }
     }
@@ -701,10 +720,12 @@ static void draw_wall_small_tops(const NtAreaAtlas *atlas, float camera_x, float
                 if (g_world_tiles.sub_kind[sidx] != NT_SUB_TOP_SMALL) continue;
                 frame = atlas->wall_trans_frame +
                     ((unsigned)(g_world_tiles.sub_meta[sidx] & NT_SUB_META_FRAME_MASK) % atlas->wall_trans_count);
+                use_foreign_wall(sidx, SECRET_TRANS, g_world_tiles.sub_meta[sidx] & NT_SUB_META_FRAME_MASK, &frame);
                 draw_sheet_frame_at(frame,
                     floorf((float)(*sx * 16) - camera_x),
                     floorf((float)(*sy * 16 - 8) - camera_y),
                     16.0f * NT_WORLD_SCALE, 16.0f * NT_WORLD_SCALE, 0);
+                if (g_sheet_override == g_secret_sheet) g_sheet_override = NULL;
             }
         }
     }
@@ -720,10 +741,14 @@ static void draw_wall_tops(const NtAreaAtlas *atlas, float camera_x, float camer
                 unsigned frame;
                 if (g_world_tiles.sub_kind[sidx] != NT_SUB_WALL) continue;
                 frame = atlas->wall_top_frame + nt_world_sub_top_frame_at(sx, sy, atlas->wall_top_count);
+                if (is_foreign_tile(sidx) && secret_area_index(g_foreign_area) >= 0)
+                    use_foreign_wall(sidx, SECRET_TOP, nt_world_sub_top_frame_at(sx, sy,
+                        SECRET_WALL_COUNTS[secret_area_index(g_foreign_area)][SECRET_TOP]), &frame);
                 draw_sheet_frame_at(frame,
                     floorf((float)(sx * 16) - camera_x),
                     floorf((float)(sy * 16 - 8) - camera_y),
                     16.0f * NT_WORLD_SCALE, 16.0f * NT_WORLD_SCALE, 0);
+                if (g_sheet_override == g_secret_sheet) g_sheet_override = NULL;
             }
         }
     }
@@ -1018,12 +1043,18 @@ static void draw_simple_level(int x, int y, float camera_x, float camera_y, floa
     }
 }
 
+/* Chicken without a head is at 0 HP but still plays. */
+static bool local_is_headless(void)
+{
+    return (local_is_guest() ? &g_game.partner.state : &g_game.players[0])->headless != 0u;
+}
+
 /* The crosshair of the C-Stick or the Circle Pad Pro, eased and faded. */
 static void step_own_crosshair(float camera_x, float camera_y, const NtEntity *local_pl, bool *own_shown,
     float *own_x, float *own_y)
 {
     if (g_start_mode_confirmed && !g_gallery_mode && !g_char_select_mode &&
-        local_pl && local_pl->hp > 0 && !g_game.portal_player_hidden) {
+        local_pl && (local_pl->hp > 0 || local_is_headless()) && !g_game.portal_player_hidden) {
         const float rad = local_aim_degrees() * 0.0174532925f;
         /* Crystal with Throne Butt: while shielding, the crosshair marks where the teleport goes (96 px). */
         const NtPlayerState *own_ps = local_is_guest() ? &g_game.partner.state : &g_game.players[0];
@@ -1093,7 +1124,7 @@ static void draw_aim_reticle(float camera_x, float camera_y, const NtEntity *loc
     if (g_settings.percent[NT_SETTING_AIM_RETICLE] && !g_stylus_aiming && g_start_mode_confirmed && !g_gallery_mode &&
         !g_char_select_mode && g_game.players[0].active &&
         (g_coop_link ? g_local_aim_has : (g_game.players[0].autoaim_percent > 0u && g_game.players[0].autoaim_has_target)) &&
-        local_pl && local_pl->hp > 0 && !g_game.portal_player_hidden) {
+        local_pl && (local_pl->hp > 0 || local_is_headless()) && !g_game.portal_player_hidden) {
         const size_t frame = UI_CROSSHAIR + g_settings.percent[NT_SETTING_CROSSHAIR] % NT_SETTINGS_CROSSHAIRS;
         if (g_ui_sheet && frame < C2D_SpriteSheetCount(g_ui_sheet)) {
             C2D_Sprite ch;

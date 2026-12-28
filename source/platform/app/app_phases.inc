@@ -609,10 +609,6 @@ static void app_menu_input(NtApp *app)
         app->pending_fire = app->pending_weapon = app->pending_pickup = app->pending_ability = false;
     } else if (!g_start_mode_confirmed) {
         int move = 0, chosen = -1;
-        if (g_selftest_ticks) {
-            --g_selftest_ticks;
-            if (app->down & (KEY_B | KEY_A)) g_selftest_ticks = 0u;
-        } else if (g_title_open && (app->down & KEY_SELECT)) replay_selftest_start();
         if (app->down & KEY_DUP) move = -1;
         else if (app->down & KEY_DDOWN) move = 1;
         if (move) {
@@ -1304,29 +1300,40 @@ static void hit_props_with_beams(void)
     }
 }
 
+static void hit_one_prop(const NtPropHitResult hr)
+{
+    if (!hr.destroyed) return;
+    if (hr.fx == NT_PROP_FX_EXPLOSION) nt_game_spawn_explosion_typed(&g_game, hr.x, hr.y, NT_EXPLO_NORMAL);
+    else if (hr.fx == NT_PROP_FX_GREEN_EXPLOSION) {
+        nt_game_spawn_explosion_typed(&g_game, hr.x, hr.y, NT_EXPLO_GREEN);
+        if (hr.raddrop == 5u) nt_game_spawn_generator_flames(&g_game, hr.x, hr.y);
+    }
+    else if (hr.fx == NT_PROP_FX_TOXIC_GAS) nt_game_spawn_explosion(&g_game, hr.x, hr.y, 24.0f, 5.0f, 3u);
+    else if (hr.fx == NT_PROP_FX_WATER_MINE) nt_game_water_mine(&g_game, hr.x, hr.y);
+}
+
+/* Explosion/Collision_hitme.gml: each prop it touches is hit once, then has its own i-frames. */
 static void hit_props_with_explosion(void)
 {
-    if (g_game.explo_prop_pending) {
-        unsigned k;
-        const float epx = g_game.explo_prop_x, epy = g_game.explo_prop_y;
-        const float epr = g_game.explo_prop_rad;
-        const int32_t epd = (int32_t)(g_game.explo_prop_dmg > 1.0f ? g_game.explo_prop_dmg : 5.0f);
-        g_game.explo_prop_pending = 0u;
-        for (k = 0; k < 4u; ++k) {
-            NtPropHitResult hr = nt_world_props_damage_circle(&g_world_props, epx, epy, epr, epd,
-                g_level_seed ^ (0xE0C40000u + k));
+    unsigned n, k, count = g_game.explo_prop_count;
+    const bool inframes = g_world_props.respect_inframes;
+    if (!count) return;
+    g_world_props.respect_inframes = true;
+    for (n = 0u; n < count; ++n) {
+        const float x = g_game.explo_props[n].x, y = g_game.explo_props[n].y;
+        const float rad = g_game.explo_props[n].rad;
+        const float dmg = g_game.explo_props[n].dmg;
+        for (k = 0u; k < 16u; ++k) {
+            const NtPropHitResult hr = nt_world_props_damage_circle(&g_world_props, x, y, rad,
+                (int32_t)(dmg > 1.0f ? dmg : 5.0f), g_level_seed ^ (0xE0C40000u + n * 16u + k));
             if (!hr.hit) break;
-            if (hr.destroyed) {
-                if (hr.fx == NT_PROP_FX_EXPLOSION) nt_game_spawn_explosion_typed(&g_game, hr.x, hr.y, NT_EXPLO_NORMAL);
-                else if (hr.fx == NT_PROP_FX_GREEN_EXPLOSION) {
-                    nt_game_spawn_explosion_typed(&g_game, hr.x, hr.y, NT_EXPLO_GREEN);
-                    if (hr.raddrop == 5u) nt_game_spawn_generator_flames(&g_game, hr.x, hr.y);
-                }
-                else if (hr.fx == NT_PROP_FX_TOXIC_GAS) nt_game_spawn_explosion(&g_game, hr.x, hr.y, 24.0f, 5.0f, 3u);
-                else if (hr.fx == NT_PROP_FX_WATER_MINE) nt_game_water_mine(&g_game, hr.x, hr.y);
-            }
+            hit_one_prop(hr);
         }
     }
+    g_world_props.respect_inframes = inframes;
+    /* a prop that exploded here queues its own blast: keep those for the next tick */
+    for (n = count; n < g_game.explo_prop_count; ++n) g_game.explo_props[n - count] = g_game.explo_props[n];
+    g_game.explo_prop_count = (uint8_t)(g_game.explo_prop_count - count);
 }
 
 static void leave_level_if_ready(void)

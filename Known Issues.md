@@ -13,31 +13,32 @@ Problems in the **current release**, ordered by priority. A box is ticked when i
 - [x] In co-op, when one player enters the portal, the other one is not taken along.
 - [x] The IDPD van sometimes drives off the screen and can't be reached.
 - [x] Rebel's Personal Guard allies do not appear at the start of a level.
-- [ ] The Technomancer fight can end after only two of the three are destroyed (reported once, not reproduced yet).
 - [x] The game can stay below 30 FPS, dropping to about 16 in menus and the mutation screen, where the spinning portal is drawn.
-- [ ] Circle Pad Pro inputs don't work in game in the CIA (fixed, waiting to be confirmed on real hardware).
+- [x] Circle Pad Pro inputs don't work in game in the CIA.
 - [x] Enemies can get stuck against single wall blocks.
 - [x] Slugs can hang from a wall in very tight spaces instead of disappearing.
+- [x] Touching the Throne before it stands up hurts you; it should only wake it.
+- [x] Pressing fire just as you die restarts the level with full health and without the boss, instead of showing the game over screen.
 
 ## Medium priority
 
 - [x] In daily and weekly runs, weapon chests can give each player a different weapon, so the run is not the same for everyone.
 - [x] With auto aim on, Crystal can't aim freely while shielding, so the Throne Butt teleport goes toward the enemy.
 - [x] With Gamma Guts, weak enemies (6 HP or less) can still hurt you on contact.
-- [ ] Gamma Guts does not damage bosses on contact.
-- [ ] The IDPD van leaves some walls standing where it drives and stops, so it can look stuck inside the terrain.
-- [ ] Everything you fire at an active IDPD shield, grenades included, turns into an IDPD bullet instead of keeping its own sprite, and the reflection has no sound or effect.
-- [ ] An active IDPD shield also sends back rockets, bolts, flames and melee swings: rockets should explode on it, bolts and flames should vanish, and melee should go through.
-- [ ] Toxic gas goes through IDPD shields instead of being cleared by them.
+- [x] Gamma Guts does not damage bosses on contact.
+- [x] The IDPD van leaves some walls standing where it drives and stops, so it can look stuck inside the terrain.
+- [x] Everything you fire at an active IDPD shield, grenades included, turns into an IDPD bullet instead of keeping its own sprite, and the reflection has no sound or effect.
+- [x] An active IDPD shield also sends back rockets, bolts, flames and melee swings: rockets should explode on it, bolts and flames should vanish, and melee should go through.
+- [x] Toxic gas goes through IDPD shields instead of being cleared by them.
 - [x] The game freezes when you die: enemies stop moving.
 - [x] Melting can't use their final corpse explosion after dying.
 - [x] The Snow Bot does not drop its car when it is killed.
 - [x] Cars can't be knocked around, so they don't slide on ice.
 - [x] Enemy corpses barely fly when killed, and Impact Wrists does not launch them further.
-- [ ] Portals break fewer walls than in the original game.
-- [ ] An open portal only clears terrain once; walls touching it later are not broken.
-- [ ] Only one explosion per tick can damage props.
-- [ ] When the first prop survives an explosion, it takes the damage four times and nearby props take none.
+- [x] Portals break fewer walls than in the original game.
+- [x] An open portal only clears terrain once; walls touching it later are not broken.
+- [x] Only one explosion per tick can damage props.
+- [x] When the first prop survives an explosion, it takes the damage four times and nearby props take none.
 - [x] The Hostile Horror's beam is silent and its shots are drawn wrong.
 - [x] The Mom and Technomancer splash art appears as soon as the level starts instead of when you meet them.
 - [x] The Throne's shots do not break the Guardian pillars the way the original does.
@@ -58,6 +59,7 @@ Problems in the **current release**, ordered by priority. A box is ticked when i
 - [x] The Ultra Crossbow does not break walls.
 - [x] The toxic gas from the Toxic Launcher is not drawn.
 - [x] The main menu music stops instead of looping.
+- [x] Crystal's shield reflects the Throne's big green balls instead of breaking them.
 
 ## Low priority
 
@@ -66,8 +68,7 @@ Problems in the **current release**, ordered by priority. A box is ticked when i
 - [x] Throne Butt shows a generic description instead of each mutant's own text.
 - [x] No button prompt appears over the Venuz car, the Last Wish flower or the van.
 - [x] Melting's death is missing its ghost and floor marks.
-- [ ] The six secret portals do not show the next area's tiles (broken floor, new walls and debris).
-- [ ] The wall break sound does not change to the next area's sound on those portals.
+- [x] The six secret portals do not show the next area's tiles (broken floor, new walls and debris).
 - [ ] The crown that follows you is not pushed by whatever touches it.
 - [x] Rads absorbed by the Hostile Horror show no effect.
 - [x] The solid colour outside the walls is drawn too low, so things show on top of it.
@@ -78,22 +79,25 @@ Problems in the **current release**, ordered by priority. A box is ticked when i
 - [x] Bouncer SMG and Bouncer Shotgun bullets keep bouncing for three seconds instead of bouncing once.
 - [x] Chicken appears with their head on inside the portal, even after losing it.
 - [x] Bosses, several props, the crown and Rebel's allies have no shadow, and shadows get darker where they overlap.
-- [ ] Chicken's animation is missing when Determination returns their thrown weapon.
-- [ ] In the Oasis, bolts leave their normal trail instead of bubbles.
-- [ ] The Technomancer consoles can be drawn over the player instead of under.
-- [ ] Only the last Technomancer console shows its destroyed sprite.
-- [ ] IDPD shields restart their animation when their owner takes damage, and last longer than they should.
+- [x] Chicken's animation is missing when Determination returns their thrown weapon.
+- [x] In the Oasis, bolts leave their normal trail instead of bubbles.
+- [x] The Technomancer consoles can be drawn over the player instead of under.
+- [x] Only the last Technomancer console shows its destroyed sprite.
+- [x] IDPD shields restart their animation when their owner takes damage, and last longer than they should.
 - [x] Plasma has no impact sound, and Plasma Cannon and Super Plasma Cannon shots make no sound when they burst.
-- [ ] The Elite Shielder's plasma has no impact sound, and small plasma balls make no sound when they scrape a wall.
-- [ ] The Bouncer Shotgun uses the Bouncer SMG's bullet sprite instead of its own.
-- [ ] Bouncer bullets do not spin as they fly.
+- [x] The Elite Shielder's plasma has no impact sound, and small plasma balls make no sound when they scrape a wall.
+- [x] The Bouncer Shotgun uses the Bouncer SMG's bullet sprite instead of its own.
+- [x] Bouncer bullets do not spin as they fly.
 - [x] Splinters stuck in enemies use the wrong sprite.
 - [x] The Assassins don't show their fake death animation.
 - [x] The Last Wish flower has no sound, is drawn under corpses and can kill you at 1 HP.
 
 ## Missing content
 
-- [ ] No U101 content is implemented yet.
-- [ ] The on-screen notice for Y.V's golden shotgun is not available yet.
 - [ ] 60 FPS (experimental) option for New 3DS is not available yet.
 - [x] Rogue's Portal Strike always starts at a fixed distance; placing it on the crosshair when aiming manually is not available yet.
+
+## Planned for V6.0.0
+
+- [ ] U101 content: skin C, extra achievements, Big Barrel, playable Y.C. and Y.V. as a boss.
+- [ ] The wall break sound of the next area on the secret portals.

@@ -564,6 +564,7 @@ static void spawn_bullet_hit(NtGame *game, const NtGameProjectile *projectile)
             return;
         }
     if (name[0] && strcmp(name, "sprBullet1") != 0 && strcmp(name, "sprBouncerBullet") != 0 &&
+        strcmp(name, "sprBouncerShell") != 0 &&
         !projectile->plasma) return;
     effect = (NtGameShell *)nt_ring_push(&game->decor_ring);
     memset(effect, 0, sizeof(*effect));
@@ -586,6 +587,9 @@ static void release_projectile(NtGame *game, size_t index, ProjectileDestroyReas
     else if (projectile->hostile == NT_FOE_SHOT_POPO_SLUG && reason != PROJECTILE_DESTROY_LEVEL) /* PopoSlug spr_fade */
         spawn_weapon_fx(game, NT_FX_IMPACT, projectile->x, projectile->y, 12.0f, 0.0f,
             atan2f(-projectile->vy, projectile->vx) * 180.0f / NT_PI, 15u);
+    if (projectile->hostile == NT_FOE_SHOT_POPO_PLASMA && !projectile->area_effect &&
+        reason != PROJECTILE_DESTROY_LEVEL && reason != PROJECTILE_DESTROY_OUTSIDE)
+        emit_sfx(game, NT_SND_sndPlasmaHit, NT_SFX_HIT); /* PlasmaBall/Destroy_0.gml */
     handle.index = (uint16_t)index;
     handle.generation = game->projectile_generations[index];
     if (nt_pool_release(&game->projectile_pool, handle)) {
@@ -631,6 +635,20 @@ static bool shield_blocks(NtGame *game, size_t index)
     if (!player || !game->projectile_used[index]) return false;
     pr = &game->projectile_storage[index];
     if (!pr->hostile || pr->area_effect) return false;
+    /* CrystalShield/Collision_projectile never reflects these two. Throne2Ball (typ 2) breaks on it;
+       BigGuardianBullet (typ 0) bursts here too instead of reaching Crystal. */
+    if (pr->hostile == NT_FOE_SHOT_BIG_GUARDIAN_BULLET) {
+        big_guardian_burst(game, pr->x, pr->y);
+        release_projectile(game, index, PROJECTILE_DESTROY_HIT);
+        return true;
+    }
+    if (pr->hostile == NT_FOE_SHOT_THRONE2_BALL) { /* Throne2Ball/Destroy_0 */
+        clear_walls_box(game, pr->x, pr->y, 32.0f);
+        nt_game_add_screenshake(game, 5.0f);
+        (void)nt_game_spawn_enemy_drop(game, "Bandit", pr->x, pr->y, nt_rng_next(&game->rng));
+        release_projectile(game, index, PROJECTILE_DESTROY_HIT);
+        return true;
+    }
     if (pr->hostile == NT_FOE_SHOT_BULLET2 || pr->hostile == NT_FOE_SHOT_HORROR_BULLET || pr->hostile == NT_FOE_SHOT_GUARDIAN_BULLET || pr->hostile == NT_FOE_SHOT_THRONE2_BULLET || pr->hostile == NT_FOE_SHOT_EXPLO_GUARDIAN_BULLET || pr->hostile == NT_FOE_SHOT_POPO_GRENADE) {
         nt_game_destroy_projectile(game, index);
     } else {

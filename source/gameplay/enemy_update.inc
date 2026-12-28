@@ -557,6 +557,7 @@ static void update_other_enemy(NtGame *game, NtEntity *entity, NtGameEnemy *enem
     }
     /* hurt_ticks (nexthurt) and the melee cooldown count down once per tick, in enemy_update_core. */
     if (enemy->anim_extra_ticks) --enemy->anim_extra_ticks;
+    if (enemy->shield_ticks && !--enemy->shield_ticks && enemy->rage) shield_end(game, entity, enemy, player);
     if (enemy->alarm_ticks) --enemy->alarm_ticks;
     charge_crystal_sparks(game, entity, enemy, name);
     if (enemy->alarm2_ticks) --enemy->alarm2_ticks;

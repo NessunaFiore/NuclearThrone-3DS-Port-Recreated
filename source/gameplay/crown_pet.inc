@@ -87,6 +87,32 @@ static void update_curses(NtGame *game)
 }
 
 /* CrownObject (Create_0, Alarm_0, Alarm_1, Step_0). */
+/* CrownObject/Collision_hitme.gml: whatever touches it adds 0.5 of speed away from itself. */
+static void push_crown_from(NtGame *game, float x, float y, float reach)
+{
+    const float dx = game->crown_pet.x - x, dy = game->crown_pet.y - y;
+    const float d = hypotf(dx, dy);
+    if (d <= 0.0f || d > reach) return;
+    game->crown_pet.vx += dx / d * 0.5f;
+    game->crown_pet.vy += dy / d * 0.5f;
+}
+
+static void push_crown_pet(NtGame *game, const NtEntity *pl)
+{
+    size_t i;
+    push_crown_from(game, pl->x, pl->y, 12.0f);
+    for (i = 0u; i < NT_GAME_ENEMY_CAPACITY; ++i) {
+        const NtGameEnemy *en = &game->enemy_storage[i];
+        const NtEntity *te;
+        if (!game->enemy_used[i] || !en->active || en->dead) continue;
+        te = nt_entity_get_const(&game->entities, en->entity);
+        if (te) push_crown_from(game, te->x, te->y, 12.0f);
+    }
+    for (i = 0u; i < NT_GAME_BOSS_CAPACITY; ++i)
+        if (game->boss_used[i] && game->boss_storage[i].active && !game->boss_storage[i].dead)
+            push_crown_from(game, game->boss_storage[i].x, game->boss_storage[i].y, 24.0f);
+}
+
 static void update_crown_pet(NtGame *game)
 {
     const NtEntity *pl = nt_entity_get_const(&game->entities, game->player);
@@ -161,6 +187,7 @@ static void update_crown_pet(NtGame *game)
         game->crown_pet.vy += sinf(game->crown_pet.dir);
         --game->crown_pet.walk;
     }
+    push_crown_pet(game, pl);
     speed = hypotf(game->crown_pet.vx, game->crown_pet.vy);
     if (speed > 0.0f) {
         const bool far = hypotf(pl->x - game->crown_pet.x, pl->y - game->crown_pet.y) > 96.0f;

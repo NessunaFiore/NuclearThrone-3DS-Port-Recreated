@@ -35,6 +35,6 @@ $bnrArgs += @("-a", $Audio)
 if ($LASTEXITCODE -ne 0) { throw "bannertool makebanner fallo" }
 & $bannertool makesmdh -i meta\icon.png -s "Nuclear Throne 3DS" -l "Nuclear Throne for Nintendo 3DS" -p "NessunaFiore" -o build\cia\icon.icn
 if ($LASTEXITCODE -ne 0) { throw "bannertool makesmdh fallo" }
-& $makerom -f cia -o nt3ds_runtime.cia -elf nt3ds_runtime.elf -rsf meta\nt3ds.rsf -icon build\cia\icon.icn -banner build\cia\banner.bnr -exefslogo -target t -major 5 -minor 0 -micro 0 -DAPP_ROMFS=romfs
+& $makerom -f cia -o nt3ds_runtime.cia -elf nt3ds_runtime.elf -rsf meta\nt3ds.rsf -icon build\cia\icon.icn -banner build\cia\banner.bnr -exefslogo -target t -major 5 -minor 1 -micro 0 -DAPP_ROMFS=romfs
 if ($LASTEXITCODE -ne 0) { throw "makerom fallo" }
 Get-Item nt3ds_runtime.cia | Select-Object Name, Length

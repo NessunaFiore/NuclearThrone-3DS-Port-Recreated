@@ -124,6 +124,8 @@ static void emit_bosses(const NtGame *game, NtGameDrawFn draw, void *user, size_
         const bool behind = bs->boss_id == NT_BOSS_LIL_HUNTER && sinf(bs->aim_deg * NT_PI / 180.0f) >= 0.0f;
         g_draw_layer_force = (bs->boss_id == NT_BOSS_HYPER_CRYSTAL || bs->boss_id == NT_BOSS_NOTHING2 ||
             (bs->boss_id == NT_BOSS_LIL_HUNTER && bs->z < -4.0f)) ? (uint8_t)(LAYER_TOP + 1u) : 0u;
+        if (bs->boss_id == NT_BOSS_TECHNOMANCER) /* depth -1 under the player; its corpse is at 1 */
+            g_draw_layer_force = (uint8_t)((bs->dead ? LAYER_GROUND : LAYER_FX) + 1u); /* force is layer + 1 */
         if (gun && behind)
             draw(user, NT_GAME_DRAW_BOSS_GUN, bd->gml_name, NT_GAME_STATE_IDLE,
                 gx, gy, bs->aim_deg, bs->facing_right ? 1.0f : -1.0f);
@@ -204,7 +206,7 @@ static void emit_shots(const NtGame *game, NtGameDrawFn draw, void *user, size_t
                 kind = (p->weapon_id == 13u || p->weapon_id == 27u || p->weapon_id == 107u) ?
                     NT_GAME_DRAW_HEAVY_SLASH : NT_GAME_DRAW_SLASH;
             {
-                const uint8_t hk = p->hostile ? p->hostile : p->visual_kind;
+                const uint8_t hk = p->reflected ? p->visual_kind : (p->hostile ? p->hostile : p->visual_kind);
                 if (hk == NT_FOE_SHOT_BULLET1) kind = NT_GAME_DRAW_ENEMY_BULLET1;
                 else if (hk == NT_FOE_SHOT_BULLET2) kind = NT_GAME_DRAW_ENEMY_BULLET2;
                 else if (hk == NT_FOE_SHOT_BULLET4) kind = NT_GAME_DRAW_ENEMY_BULLET4;
@@ -240,7 +242,7 @@ static void emit_shots(const NtGame *game, NtGameDrawFn draw, void *user, size_t
                 if (hk == NT_FOE_SHOT_BIG_GUARDIAN_BULLET && p->age_frames <= 12u) kind = NT_GAME_DRAW_BIG_GUARDIAN_SPAWN;
             }
             {
-                const uint8_t hk = p->hostile ? p->hostile : p->visual_kind;
+                const uint8_t hk = p->reflected ? p->visual_kind : (p->hostile ? p->hostile : p->visual_kind);
                 float img = 0.0f;
                 if (p->hostile == NT_FOE_SHOT_SLASH || kind == NT_GAME_DRAW_SLASH || kind == NT_GAME_DRAW_HEAVY_SLASH)
                     img = (float)p->age_frames * 0.4f;
@@ -265,15 +267,19 @@ static void emit_shots(const NtGame *game, NtGameDrawFn draw, void *user, size_t
                     img = (float)p->age_frames * 0.25f; /* TrapFire/Create_0.gml:2 */
                 else if (hk >= 3u)
                     img = p->age_frames > 0u ? (float)(1u + (p->age_frames / 3u)) : 0.0f;
-                const float draw_ang = (fabsf(p->vx) > 0.001f || fabsf(p->vy) > 0.001f) ?
+                float draw_ang = (fabsf(p->vx) > 0.001f || fabsf(p->vy) > 0.001f) ?
                     atan2f(-p->vy, p->vx) * 180.0f / NT_PI : p->angle_degrees;
+                if (p->proj_sprite_id == 6u || p->proj_sprite_id == 58u) { /* BouncerBullet spins */
+                    const size_t at = (size_t)(p - game->projectile_storage);
+                    draw_ang = (float)((at * 97u) % 360u) + (float)p->age_frames * ((at & 1u) ? 4.5f : -4.5f);
+                }
                 if (!p->hostile && p->special_kind == NT_SHOT_ALLY_BULLET) {
                     draw(user, NT_GAME_DRAW_ALLY_BULLET, "AllyBullet",
                         NT_GAME_STATE_IDLE, p->x, p->y, draw_ang, (float)p->age_frames * 0.4f);
                 } else if (!p->hostile && p->special_kind == NT_SHOT_HORROR_BEAM) {
                     draw(user, NT_GAME_DRAW_HORROR_BULLET, "HorrorBullet",
                         NT_GAME_STATE_IDLE, p->x, p->y, draw_ang, (float)p->age_frames * 0.4f);
-                } else if (!p->hostile && p->visual_kind == 0u && !p->fading &&
+                } else if ((!p->hostile || p->reflected) && p->visual_kind == 0u && !p->fading &&
                     p->proj_sprite_id > 0u && p->proj_sprite_id <= NT_PROJ_SPRITE_COUNT) {
                     float pimg = p->age_frames > 0u ? 1.0f : 0.0f;
                     if (p->slash) pimg = (float)p->age_frames * 0.4f;
@@ -512,6 +518,9 @@ static void emit_front_effects(const NtGame *game, NtGameDrawFn draw, void *user
         else if (shell->bullet_hit == NT_FX_CURSE) /* Curse smoke rises over the gun and its owner */
             draw(user, NT_GAME_DRAW_CURSE, "Fx", NT_GAME_STATE_IDLE,
                 shell->x, shell->y, shell->rotation, (float)shell->age_frames * 0.4f);
+        else if (shell->bullet_hit == NT_FX_OASIS_BUBBLE && shell->age_frames < shell->life_frames)
+            draw(user, NT_GAME_DRAW_OASIS_BUBBLE, "sprBubble", NT_GAME_STATE_IDLE,
+                shell->x, shell->y, 0.0f, (float)shell->age_frames * shell->rotation);
         else if (shell->bullet_hit == NT_FX_BUBBLE_POP)
             draw(user, NT_GAME_DRAW_BUBBLE_POP, "sprPlayerBubblePop", NT_GAME_STATE_IDLE,
                 shell->x, shell->y, 0.0f, (float)shell->age_frames * 0.4f);

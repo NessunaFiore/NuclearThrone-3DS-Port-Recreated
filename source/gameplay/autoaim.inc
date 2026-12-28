@@ -35,7 +35,7 @@ float nt_game_compute_autoaim(NtGame *game, uint8_t player_index, float raw_aim_
         return raw_aim_deg;
     }
     pl = nt_game_player(game);
-    if (!pl || pl->hp <= 0) {
+    if (!pl || (pl->hp <= 0 && !ps->headless)) { /* headless Chicken still aims */
         ps->autoaim_has_target = 0u;
         return raw_aim_deg;
     }

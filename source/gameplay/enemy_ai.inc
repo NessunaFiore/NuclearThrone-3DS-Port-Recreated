@@ -231,6 +231,7 @@ static bool ai_popo_wants_nade(NtGame *game, const NtEntity *entity,
 static void ai_shield(NtGameEnemy *enemy, uint16_t ticks)
 {
     enemy->rage = 1u; /* PopoShield / EliteShield */
+    enemy->shield_ticks = 60u; /* alarm[0] */
     enemy->image_index = 0.0f;
     enemy->walk_ticks = 0u;
     enemy->alarm_ticks = ticks;
@@ -612,37 +613,43 @@ static void alarm_elite_grunt(NtGame *game, NtEntity *entity, NtGameEnemy *enemy
     }
 }
 
-static void alarm_shielder(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, const NtEntity *player,
+/* PopoShield/Alarm_0 + Other_7: after 60 ticks the shield goes. The Elite one moves its owner. */
+static void shield_end(NtGame *game, NtEntity *entity, NtGameEnemy *enemy, const NtEntity *player)
+{
+    const bool elite = enemy->source->name[0] == 'E';
+    unsigned tries;
+    for (tries = 0; elite && tries < 8u; ++tries) {
+        const float dir = rng_range(&game->rng, 0.0f, 360.0f) * NT_PI / 180.0f;
+        const float dist = rng_range(&game->rng, 32.0f, 96.0f);
+        const float tx = player->x + cosf(dir) * dist;
+        const float ty = player->y - sinf(dir) * dist;
+        NtGameShell *from, *to;
+        if (enemy_blocked(game, enemy, tx, ty)) continue;
+        from = (NtGameShell *)nt_ring_push(&game->decor_ring);
+        if (from) {
+            memset(from, 0, sizeof(*from));
+            from->x = entity->x; from->y = entity->y;
+            from->life_frames = 16u; from->bullet_hit = NT_FX_IDPD_PORTAL;
+        }
+        to = (NtGameShell *)nt_ring_push(&game->decor_ring);
+        if (to) {
+            memset(to, 0, sizeof(*to));
+            to->x = tx; to->y = ty; to->life_frames = 16u; to->bullet_hit = NT_FX_IDPD_PORTAL;
+        }
+        entity->x = tx; entity->y = ty;
+        break;
+    }
+    enemy->rage = 0u; /* enemy_update sees it drop and leaves the closing animation */
+    /* EliteShield/Alarm_0 sets alarm[1] to 30; PopoShield/Other_7 adds 20. */
+    enemy->alarm_ticks = elite ? 30u : (uint16_t)(enemy->alarm_ticks + 20u);
+}
+
+static void alarm_shielder(NtGame *game, NtEntity *entity, NtGameEnemy *enemy,
     bool visible, float distance, float target_angle, const char *name)
 {
     const bool elite = name[0] == 'E';
     enemy->alarm_ticks = ai_ticks(game, 15.0f, 5.0f);
-    if (enemy->rage) {
-        /* Shield over; the EliteShield also relocates its owner. */
-        unsigned tries;
-        enemy->rage = 0u;
-        for (tries = 0; elite && tries < 8u; ++tries) {
-            const float dir = rng_range(&game->rng, 0.0f, 360.0f) * NT_PI / 180.0f;
-            const float dist = rng_range(&game->rng, 32.0f, 96.0f);
-            const float tx = player->x + cosf(dir) * dist;
-            const float ty = player->y - sinf(dir) * dist;
-            NtGameShell *from, *to;
-            if (enemy_blocked(game, enemy, tx, ty)) continue;
-            from = (NtGameShell *)nt_ring_push(&game->decor_ring);
-            if (from) {
-                memset(from, 0, sizeof(*from));
-                from->x = entity->x; from->y = entity->y;
-                from->life_frames = 16u; from->bullet_hit = NT_FX_IDPD_PORTAL;
-            }
-            to = (NtGameShell *)nt_ring_push(&game->decor_ring);
-            if (to) {
-                memset(to, 0, sizeof(*to));
-                to->x = tx; to->y = ty; to->life_frames = 16u; to->bullet_hit = NT_FX_IDPD_PORTAL;
-            }
-            entity->x = tx; entity->y = ty;
-            break;
-        }
-    }
+    if (enemy->rage) return; /* the shield runs on its own timer */
     if (visible) {
         enemy->gun_angle = target_angle;
         if ((elite ? ai_chance(game, 3u, 4u) : ai_chance(game, 1u, 2u)) &&
@@ -709,7 +716,7 @@ static bool strict_ai_alarm_ranged(NtGame *game, NtEntity *entity, NtGameEnemy *
     } else if (strcmp(name, "EliteGrunt") == 0) {
         alarm_elite_grunt(game, entity, enemy, visible, distance, target_angle);
     } else if (strcmp(name, "Shielder") == 0 || strcmp(name, "EliteShielder") == 0) {
-        alarm_shielder(game, entity, enemy, player, visible, distance, target_angle, name);
+        alarm_shielder(game, entity, enemy, visible, distance, target_angle, name);
     } else {
         return false;
     }

@@ -50,6 +50,23 @@ static bool bolt_touches_box(const NtGameProjectile *p, float left, float right,
 }
 
 /* The trail segment laid this tick from (x, y). */
+/* Bubble/Create_0: up to 2 px/tick any way; image_speed 0.1..0.3 over 7 frames, then gone. */
+static void spawn_oasis_bubble(NtGame *game, float x, float y)
+{
+    NtGameShell *b = (NtGameShell *)nt_ring_push(&game->decor_ring);
+    float dir, speed, anim;
+    if (!b) return;
+    dir = rng_range(&game->rng, 0.0f, 360.0f) * NT_PI / 180.0f;
+    speed = rng_range(&game->rng, 0.0f, 2.0f);
+    anim = rng_range(&game->rng, 0.1f, 0.3f);
+    memset(b, 0, sizeof(*b));
+    b->x = x; b->y = y;
+    b->vx = cosf(dir) * speed; b->vy = sinf(dir) * speed;
+    b->rotation = anim; /* frames per tick */
+    b->life_frames = (uint16_t)(7.0f / anim);
+    b->bullet_hit = NT_FX_OASIS_BUBBLE;
+}
+
 static NtGameShell *last_bolt_trail(NtGame *game, float x, float y)
 {
     size_t i;

@@ -62,7 +62,11 @@ int main(void)
     data.state = NT_HUD_DEAD; check_hud(&data);
     memset(&input, 0, sizeof(input)); input.fire_pressed = true;
     nt_game_step(&game, input);
+    assert(nt_game_player(&game)->hp <= 0); /* firing on the game over screen does not bring you back */
+    game.debug_map_active = true;
+    nt_game_step(&game, input);
     assert(nt_game_player(&game)->hp == 8);
+    game.debug_map_active = false;
     cfg.seed++;
     assert(nt_levelgen_generate(&cfg, tiles, CELLS, flags, CELLS,
         makers, 256, &level));
